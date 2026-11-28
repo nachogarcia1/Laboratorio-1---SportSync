@@ -29,6 +29,8 @@ services:
       JWT_SECRET:
       # SPRING_PROFILES_ACTIVE=dev solo para desarrollo local. Sin definir = perfil de producción.
       SPRING_PROFILES_ACTIVE:
+      # Orígenes del frontend permitidos por CORS (coma). Sin definir = solo localhost:5173.
+      CORS_ORIGINS:
     ports:
       - "8080:8080"
 
@@ -48,6 +50,24 @@ services:
       - ./frontend/index.html:/app/index.html
       - ./frontend/vite.config.js:/app/vite.config.js
       - ./frontend/.env:/app/.env
+
+  # Frontend de producción: build estático servido por nginx. Se levanta con:
+  #   docker compose --profile prod up -d --build frontend-prod
+  # VITE_API_URL se fija al construir la imagen (queda dentro del JavaScript).
+  frontend-prod:
+    profiles: ["prod"]
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.prod
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:8080}
+        VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
+    container_name: react_frontend_prod
+    restart: always
+    depends_on:
+      - backend
+    ports:
+      - "8081:80"
 
 volumes:
   postgres_data: {}
