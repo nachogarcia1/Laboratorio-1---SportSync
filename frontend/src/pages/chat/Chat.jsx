@@ -4,6 +4,7 @@ import { Client } from "@stomp/stompjs";
 import NavbarPrivate from "../../components/navbar/NavbarPrivate";
 import Footer from "../../components/footer/Footer";
 import { apiFetch } from "../../utils/api";
+import { WS_URL } from "../../utils/config";
 import "./Chat.css";
 
 function Chat() {
@@ -29,7 +30,7 @@ function Chat() {
       .catch(() => {});
 
     const client = new Client({
-      brokerURL: "ws://localhost:8080/ws",
+      brokerURL: WS_URL,
       onConnect: () => {
         setConectado(true);
         client.subscribe(`/topic/chat/usuario/${usuario.id}`, (frame) => {

@@ -7,6 +7,7 @@ import NavbarPrivate from "../../components/navbar/NavbarPrivate";
 import Footer from "../../components/footer/Footer";
 import "./Admin.css";
 import { Client } from "@stomp/stompjs";
+import { API_URL, WS_URL } from "../../utils/config";
 
 // Fix iconos Leaflet con Vite/bundlers
 delete L.Icon.Default.prototype._getIconUrl;
@@ -297,7 +298,7 @@ function Admin() {
     }
 
     const client = new Client({
-      brokerURL: "ws://localhost:8080/ws",
+      brokerURL: WS_URL,
       onConnect: () => {
         client.subscribe("/topic/chat/admin", (frame) => {
           const msg = JSON.parse(frame.body);
@@ -661,7 +662,7 @@ function Admin() {
     setErrorReporte("");
     try {
       const token = sessionStorage.getItem("token");
-      const resp = await fetch(`http://localhost:8080/reportes/reservas/csv?mes=${repMes}&anio=${repAnio}`, {
+      const resp = await fetch(`${API_URL}/reportes/reservas/csv?mes=${repMes}&anio=${repAnio}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       if (!resp.ok) throw new Error("No se pudo descargar el CSV.");
