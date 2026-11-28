@@ -32,6 +32,45 @@ No actives el perfil `dev` en producción: habilita el pago simulado y el log de
 
 Antes del primer arranque en una base **nueva**, aplicá la migración 10 (ver `db/migrations/README.md`).
 
+## Backend en Render (base + backend en el mismo lugar)
+
+Render corre el backend con `backend/Dockerfile` y ofrece Postgres con PostGIS. Plan gratuito: el backend se
+duerme tras ~15 min sin tráfico (el primer pedido tarda ~1 min) y la base gratuita **expira a los 30 días**.
+
+1. **Base:** *New → PostgreSQL* (región cercana, ej. Oregon). Anotá, de la pestaña *Info*, el **Internal Database URL**
+   (`postgresql://usuario:clave@host/db`), y por separado el host, el nombre de la base, el usuario y la clave.
+2. **Backend:** *New → Web Service* → el repositorio → **Root Directory** `backend`, **Runtime** Docker, misma región que la base.
+3. **Variables del backend** (en *Environment*):
+
+   | Variable | Valor |
+   |---|---|
+   | `DB_URL` | `jdbc:postgresql://<host>:5432/<base>` (formato JDBC: no pegues la URL `postgresql://` tal cual) |
+   | `DB_USERNAME`, `DB_PASSWORD` | Los de la base |
+   | `JWT_SECRET` | Generalo con `openssl rand -base64 48` |
+   | `CORS_ORIGINS` | La URL de Vercel (ej. `https://laboratorio-1-sport-sync.vercel.app`), sin barra final |
+   | `FRONTEND_URL` | La misma URL de Vercel |
+   | `MAIL_*` | Los datos de tu proveedor de email (sin esto no se pueden verificar cuentas) |
+   | `GOOGLE_OAUTH_CLIENT_ID` | Solo si usás login con Google |
+
+   No definas `SPRING_PROFILES_ACTIVE`. Render ya define `PORT` y el backend lo usa.
+4. **Primer arranque:** Hibernate crea las tablas y `schema.sql` activa PostGIS. Si falla con
+   `permission denied to create extension "postgis"`, abrí una consola a la base y ejecutá `CREATE EXTENSION postgis;` una vez.
+5. **Migración 10 (obligatoria en una base nueva):** necesita `psql` y la **External Database URL** de Render:
+   ```bash
+   docker run --rm -i postgis/postgis:16-3.4 psql "<External Database URL>" -v ON_ERROR_STOP=1 \
+     < db/migrations/2026-11-28_10_reserva_sin_solapamiento.sql
+   ```
+   Sin esto el backend arranca, pero loguea un ERROR y pueden crearse reservas duplicadas.
+6. **Administrador:** no hay uno de arranque. Registrá una cuenta desde la app, verificala y convertila:
+   ```bash
+   docker run --rm postgis/postgis:16-3.4 psql "<External Database URL>" \
+     -c "UPDATE usuario SET rol='ADMIN' WHERE email='tu@email.com';"
+   ```
+7. **Comprobá:** abrí `https://<tu-backend>.onrender.com/sedes`: debe devolver `[]`.
+8. Con esa URL, cargá `VITE_API_URL` en Vercel y desplegá el frontend.
+
+Sin `MP_ACCESS_TOKEN` solo se puede pagar con tarjeta (pasarela simulada). El pago simulado de Mercado Pago existe solo con el perfil `dev`.
+
 ## Frontend con Docker (sin Vercel)
 
 ```bash
