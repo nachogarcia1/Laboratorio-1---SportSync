@@ -337,6 +337,16 @@ Convención: **P0** crítico/seguridad, **P1** requisito faltante, **P2** infra 
   - Se corrige la afirmación sobre bases no relacionales porque no hay base no relacional (T-08 descartado).
 - **Dependencias:** T-00, T-14, T-16.
 
+### T-27 Validar la integración real con Mercado Pago
+- **Objetivo:** que el pago con Mercado Pago (Checkout Pro, no la tarjeta simulada) funcione de punta a punta en el entorno desplegado.
+- **Área:** Backend / Infra.
+- **Criterios de aceptación:**
+  - Revisión del código contra la documentación de MP, con correcciones: monto redondeado a 2 decimales, preferencia que vence junto con la reserva pendiente, vuelta automática solo con frontend `https`, validación del monto aprobado, y notificaciones repetidas o atrasadas que no deshacen un estado final (con tests de las reglas).
+  - Las fallas transitorias al consultar a MP devuelven error para que MP reintente; la notificación de prueba del panel (id inexistente) se ignora.
+  - Prueba manual en Render con credenciales de prueba y un comprador de prueba: la reserva pasa de `PENDIENTE_PAGO` a `ACTIVA` por el webhook y por la vuelta al sitio, y un pago rechazado la cancela (ver `docs/DESPLIEGUE.md`).
+  - Se confirma si las notificaciones configuradas con `notification_url` llevan `x-signature` antes de activar `MP_WEBHOOK_SECRET`.
+- **Dependencias:** T-06, T-26.
+
 ---
 
 ## Orden sugerido
