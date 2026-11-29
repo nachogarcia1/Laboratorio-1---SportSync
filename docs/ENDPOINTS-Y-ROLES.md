@@ -34,6 +34,14 @@ Un anónimo que llega a un endpoint protegido recibe **403**; un usuario sin rol
 | GET / POST | `/chat/historial/{usuarioId}`, `/chat/leer/{usuarioId}` | ver "Brechas conocidas" |
 | GET | `/reservas/usuario/{id}`, `/pagos/reserva/{id}` | además requieren ser dueño o ADMIN (T-03) |
 | PUT / POST | `/reservas/{id}/cancelar`, `/pagos/iniciar`, `/pagos/confirmar`, `/pagos/tarjeta`, `/pagos/simular` | además requieren ser dueño (T-03) |
+| GET | `/usuarios/{id}/membresia` | solo el propio usuario o un ADMIN (T-32) |
+
+## Solo SOCIO (T-35)
+
+| Método | Ruta | Nota |
+|---|---|---|
+| GET | `/reservas/evento/disponibilidad` | canchas libres de una sede para armar un evento |
+| POST | `/pagos/evento/iniciar` | reserva varias canchas (todo o nada); el usuario debe ser el autenticado |
 
 ## Solo ADMIN
 
@@ -41,7 +49,7 @@ Un anónimo que llega a un endpoint protegido recibe **403**; un usuario sin rol
 |---|---|
 | GET | `/sedes/admin/**`, `/canchas/admin/**`, `/equipamiento/admin/**` |
 | POST / PUT / DELETE | `/sedes/**`, `/canchas/**`, `/equipamiento/**` (alta, edición, baja, toggles, estado) |
-| GET | `/usuarios`, `/usuarios/buscar` |
+| GET | `/usuarios`, `/usuarios/buscar`, `/usuarios/membresias` |
 | PUT | `/usuarios/{id}/suspender`, `/usuarios/{id}/rehabilitar` |
 | DELETE | `/usuarios/{id}` |
 | POST | `/criticas/usuarios` |

@@ -25,9 +25,12 @@ public class UsuarioService {
     @org.springframework.beans.factory.annotation.Value("${sportsync.socio.cuota:5000}")
     private double cuotaSocio;
 
+    private final MembresiaService membresiaService;
+
     public UsuarioService(UsuarioRepository repo, PasswordEncoder passwordEncoder,
                           SuspensionRepository suspensionRepo, MembresiaRepository membresiaRepo,
-                          PasarelaPago pasarelaPago) {
+                          PasarelaPago pasarelaPago, MembresiaService membresiaService) {
+        this.membresiaService = membresiaService;
         this.repo = repo;
         this.passwordEncoder = passwordEncoder;
         this.suspensionRepo = suspensionRepo;
@@ -138,6 +141,7 @@ public class UsuarioService {
      */
     @org.springframework.transaction.annotation.Transactional
     public Membresia acreditarSocio(Long id, com.sportsync.backend.dto.DatosTarjeta tarjeta) {
+        membresiaService.vencerDelUsuario(id);   // si la membresía anterior ya venció, se puede renovar
         Usuario usuario = obtenerPorId(id);
         if (usuario.getRol() == Rol.ADMIN)
             throw new IllegalStateException("Los administradores no pueden acreditarse como socios.");
