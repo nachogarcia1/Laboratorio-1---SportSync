@@ -91,6 +91,13 @@ function MisReservas() {
     return r.cancha ? `Cancha de Fútbol ${r.cancha.tipo}` : "Cancha";
   }
 
+  /** Texto corto de los extras de una reserva, por ejemplo "Pelota ×2, Pecheras ×1". */
+  function resumenExtras(r) {
+    return (r.equipamiento || [])
+      .map(e => `${e.item?.nombre ?? "Extra"} ×${e.cantidad}`)
+      .join(", ");
+  }
+
   function getNombreSede(r) {
     return r.cancha?.sede ? `Sede ${r.cancha.sede.nombre}` : "";
   }
@@ -139,6 +146,9 @@ function MisReservas() {
                     </h3>
                     <p className="reserva-card__fecha">📅 {formatFecha(reserva.fecha)}</p>
                     <p className="reserva-card__hora">⏰ {formatHora(reserva.horaInicio)} - {formatHora(reserva.horaFin)} hs</p>
+                    {reserva.equipamiento?.length > 0 && (
+                      <p className="reserva-card__hora">🎒 Extras: {resumenExtras(reserva)}</p>
+                    )}
                     <span className="reserva-card__status" style={{ color: status.color }}>
                       {status.text}
                     </span>
@@ -230,6 +240,18 @@ function MisReservas() {
               <p><strong>Horario:</strong> {formatHora(detalleModal.horaInicio)} - {formatHora(detalleModal.horaFin)} hs</p>
               <p><strong>Estado:</strong> {getStatus(detalleModal).text}</p>
               <p><strong>Iluminación:</strong> {detalleModal.iluminacion ? "Sí" : "No"}</p>
+              <div>
+                <p><strong>Extras:</strong> {detalleModal.equipamiento?.length ? "" : "Ninguno"}</p>
+                {detalleModal.equipamiento?.length > 0 && (
+                  <ul style={{ margin: "4px 0 8px 18px", padding: 0 }}>
+                    {detalleModal.equipamiento.map(e => (
+                      <li key={e.id}>
+                        {e.item?.nombre ?? "Extra"} ×{e.cantidad} — ${(e.cantidad * e.precioUnitario).toLocaleString("es-AR")}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
               <p><strong>Precio total:</strong> ${detalleModal.precioTotal?.toLocaleString("es-AR")}</p>
             </div>
             <div className="modal-actions">
