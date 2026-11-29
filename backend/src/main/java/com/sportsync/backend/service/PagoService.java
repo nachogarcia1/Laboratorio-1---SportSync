@@ -43,6 +43,10 @@ public class PagoService {
     @Value("${sportsync.frontend.url:http://localhost:5173}")
     private String frontendUrl;
 
+    /** Usa el checkout sandbox de Mercado Pago (sandbox_init_point) en vez del normal. Solo para pruebas. */
+    @Value("${sportsync.mp.sandbox:false}")
+    private boolean mpSandbox;
+
     /** Minutos que la reserva bloquea el turno sin pagar; la preferencia de MP vence en el mismo plazo. */
     @Value("${sportsync.reservas.pendiente-ttl-minutos:15}")
     private int ttlPendienteMinutos;
@@ -151,8 +155,9 @@ public class PagoService {
             pago.setPreferenciaId(preference.getId());
             pagoRepo.save(pago);
 
-            return new IniciarResult(reserva.getId(), pago.getId(),
-                    preference.getInitPoint(), preference.getId());
+            String checkoutUrl = mpSandbox && preference.getSandboxInitPoint() != null
+                    ? preference.getSandboxInitPoint() : preference.getInitPoint();
+            return new IniciarResult(reserva.getId(), pago.getId(), checkoutUrl, preference.getId());
         } catch (com.mercadopago.exceptions.MPApiException e) {
             // MP devuelve el detalle real en el cuerpo de la respuesta (no en getMessage)
             String detalle = e.getApiResponse() != null ? e.getApiResponse().getContent() : e.getMessage();
