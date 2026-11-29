@@ -82,8 +82,7 @@ Regla general: **un ticket = una rama = un PR**. Este flujo se aplica a todos lo
 - **Problema:** `ReservaService` cuenta todas las reservas `ACTIVA` del usuario sin mirar la fecha. No existe un estado "finalizada", así que las reservas pasadas siguen ocupando el cupo.
 - **Área:** Backend.
 - **Criterios de aceptación:**
-  - Solo cuentan las reservas `ACTIVA` cuyo turno todavía no terminó. Las canceladas, las vencidas y las pasadas no cuentan.
-  - Una reserva en `PENDIENTE_PAGO` también cuenta (evita superar el límite creando varias antes de pagar), mientras no venza.
+  - Solo cuentan las reservas `ACTIVA` cuyo turno todavía no terminó. Las canceladas, las vencidas, las pendientes de pago y las pasadas no cuentan (el mail pide que el límite sea solo para activas).
   - El mensaje de error aclara cuántas reservas vigentes tiene el usuario.
   - Tests: usuario con reservas pasadas y canceladas puede reservar; con el límite de vigentes alcanzado, no.
 - **Dependencias:** ninguna.
