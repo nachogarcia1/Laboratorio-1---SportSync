@@ -64,23 +64,17 @@ Regla general: **un ticket = una rama = un PR**. Este flujo se aplica a todos lo
 | T-24 | Se elimina `POST /reservas` directo |
 | T-25 | Chat: el admin responde desde el panel |
 | T-26 | Despliegue en Render y Vercel |
+| T-29 | El límite de reservas cuenta solo las activas vigentes |
+| T-30 | Las preferencias de email se respetan (verificado con tests; no se reprodujo el problema) |
+| T-31 | "Mis reservas" muestra los extras (y se corta un ciclo en el JSON) |
+| T-40 | CI: pool de conexiones limitado en los tests |
 | punto 10 | Login con Google (probado en el despliegue) |
 
 ## En curso
-- **T-27** Validar Mercado Pago real. El código está endurecido y la rama está pusheada, pero **no se pudo ver un cobro real** (las cuentas de prueba no permiten iniciar sesión en el checkout y la API responde `Unauthorized use of live credentials`). Conviene consultarlo por mail al profesor.
+- **T-27** Validar Mercado Pago real. El código está endurecido y mergeado, pero **falta ver un cobro real de punta a punta**. Las cuentas de prueba no permiten iniciar sesión en el checkout y un pago por API responde `Unauthorized use of live credentials`. Pendiente: consultar al profesor cómo probarlo, y los criterios de prueba manual de `docs/DESPLIEGUE.md` (webhook, vuelta al sitio, pago rechazado) y si las notificaciones llevan `x-signature`.
 
 ## Descartado
 - **T-08** base no relacional (MongoDB): se descarta para terminar antes; todo queda en PostgreSQL.
-
-### T-27 Validar la integración real con Mercado Pago
-- **Objetivo:** que el pago con Mercado Pago (Checkout Pro, no la tarjeta simulada) funcione de punta a punta en el entorno desplegado.
-- **Área:** Backend / Infra.
-- **Criterios de aceptación:**
-  - Revisión del código contra la documentación de MP, con correcciones: monto redondeado a 2 decimales, preferencia que vence junto con la reserva pendiente, vuelta automática solo con frontend `https`, validación del monto aprobado, y notificaciones repetidas o atrasadas que no deshacen un estado final (con tests de las reglas).
-  - Las fallas transitorias al consultar a MP devuelven error para que MP reintente; la notificación de prueba del panel (id inexistente) se ignora.
-  - Prueba manual en Render con credenciales de prueba y un comprador de prueba: la reserva pasa de `PENDIENTE_PAGO` a `ACTIVA` por el webhook y por la vuelta al sitio, y un pago rechazado la cancela (ver `docs/DESPLIEGUE.md`).
-  - Se confirma si las notificaciones configuradas con `notification_url` llevan `x-signature` antes de activar `MP_WEBHOOK_SECRET`.
-- **Dependencias:** T-06, T-26.
 
 ---
 
