@@ -1,6 +1,7 @@
 package com.sportsync.backend.model.reserva;
 
 import com.sportsync.backend.model.cancha.ItemEquipamiento;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 
 @Entity
@@ -11,6 +12,8 @@ public class ReservaEquipamiento {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    /** Se omite en el JSON: la reserva ya contiene a sus extras, y serializar la vuelta genera un ciclo infinito. */
+    @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "reserva_id", nullable = false)
     private Reserva reserva;
