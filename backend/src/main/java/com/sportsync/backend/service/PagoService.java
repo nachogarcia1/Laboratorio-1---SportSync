@@ -234,6 +234,41 @@ public class PagoService {
                 reservas.stream().map(Reserva::getId).toList(), montoParaMp(total).doubleValue(), url, preferenciaId);
     }
 
+    /**
+     * Concilia una reserva con Mercado Pago sin depender del webhook ni de que el navegador vuelva con el
+     * {@code payment_id}: busca en MP los pagos con nuestra referencia (el id del Pago, o "G-grupo" en un evento) y,
+     * si hay uno aprobado, lo procesa como si hubiera llegado la notificación. Es seguro llamarlo varias veces.
+     * Un error de red o de MP no se propaga: la reserva simplemente sigue como estaba.
+     */
+    @Transactional
+    public void conciliarConMercadoPago(Long reservaId) {
+        if (!mpConfigurado()) return;
+        Pago pago = pagoRepo.findByReservaId(reservaId).orElse(null);
+        if (pago == null || pago.getMetodo() != MetodoPago.MERCADO_PAGO) return;
+        if (pago.getEstado() == EstadoPago.APROBADO || pago.getEstado() == EstadoPago.REEMBOLSADO) return;
+
+        String referencia = esDeEvento(pago)
+                ? PREFIJO_EVENTO + pago.getReserva().getGrupoEvento()
+                : String.valueOf(pago.getId());
+        try {
+            MercadoPagoConfig.setAccessToken(accessToken);
+            java.util.Map<String, Object> filtros = new java.util.HashMap<>();
+            filtros.put("external_reference", referencia);
+            filtros.put("sort", "date_created");
+            filtros.put("criteria", "desc");
+            List<Payment> encontrados = new PaymentClient()
+                    .search(com.mercadopago.net.MPSearchRequest.builder().offset(0).limit(10).filters(filtros).build())
+                    .getResults();
+            if (encontrados == null) return;
+            encontrados.stream()
+                    .filter(p -> "approved".equals(p.getStatus()))
+                    .findFirst()
+                    .ifPresent(p -> procesarNotificacion("payment", String.valueOf(p.getId())));
+        } catch (Exception e) {
+            System.err.println("No se pudo conciliar la reserva " + reservaId + " con Mercado Pago: " + e.getMessage());
+        }
+    }
+
     private static boolean esDeEvento(Pago pago) {
         return pago.getReserva() != null && pago.getReserva().getGrupoEvento() != null;
     }

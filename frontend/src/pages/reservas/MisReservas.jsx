@@ -46,8 +46,17 @@ function MisReservas() {
   useEffect(() => {
     if (!usuario?.id) return;
     apiFetch(`/reservas/usuario/${usuario.id}`)
-      .then(data => {
+      .then(async data => {
         setReservas(data);
+        // Las reservas que siguen esperando un pago se concilian con Mercado Pago: si el pago ya se aprobó pero
+        // el aviso no llegó (webhook o vuelta al sitio), se confirman ahora.
+        const pendientes = data.filter(r => r.estado === "PENDIENTE_PAGO");
+        if (pendientes.length > 0) {
+          await Promise.allSettled(
+            pendientes.map(r => apiFetch(`/pagos/confirmar?reservaId=${r.id}`, { method: "POST" }))
+          );
+          setReservas(await apiFetch(`/reservas/usuario/${usuario.id}`));
+        }
         return apiFetch(`/criticas/canchas/usuario/${usuario.id}`);
       })
       .then(criticas => {
@@ -85,6 +94,7 @@ function MisReservas() {
 
   function getStatus(r) {
     if (r.estado === "CANCELADA") return { text: "Cancelada",  color: "#ea2f2f" };
+    if (r.estado === "PENDIENTE_PAGO") return { text: "Pendiente de pago", color: "#d97706" };
     if (isPast(r.fecha))          return { text: "Completada", color: "#6c757d" };
     return                               { text: "Confirmada", color: "#28a745" };
   }

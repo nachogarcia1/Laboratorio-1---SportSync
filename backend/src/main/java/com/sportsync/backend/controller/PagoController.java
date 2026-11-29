@@ -89,7 +89,8 @@ public class PagoController {
 
     // POST /pagos/confirmar — confirmación al volver del checkout (sin depender del webhook).
     // El front pasa el payment_id que MP agregó a la back_url; el backend consulta el estado
-    // real a MP (no confía en el front) y devuelve el pago actualizado.
+    // real a MP (no confía en el front) y devuelve el pago actualizado. Sin payment_id, el backend
+    // busca en MP los pagos de esa reserva por su referencia.
     @PostMapping("/confirmar")
     @PreAuthorize("@authz.esDuenioDeReserva(#reservaId)")
     public ResponseEntity<?> confirmar(@RequestParam(required = false) String paymentId,
@@ -97,6 +98,9 @@ public class PagoController {
         try {
             if (paymentId != null && !paymentId.isBlank()) {
                 service.procesarNotificacion("payment", paymentId);
+            } else {
+                // Sin payment_id (por ejemplo, el usuario no volvió desde Mercado Pago): se busca el pago por referencia.
+                service.conciliarConMercadoPago(reservaId);
             }
             return ResponseEntity.ok(service.obtenerPorReserva(reservaId));
         } catch (Exception e) {
