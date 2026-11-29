@@ -66,6 +66,7 @@ public class CanchaService {
 
     public Cancha crear(Long sedeId, Cancha cancha) {
         validarTipo(cancha.getTipo());
+        validarHorario(cancha.getHoraApertura(), cancha.getHoraCierre());
 
         Sede sede = sedeService.obtenerPorId(sedeId);
         cancha.setSede(sede);
@@ -79,6 +80,11 @@ public class CanchaService {
     public Cancha editar(Long id, String nuevoNombre, Integer nuevoTipo, Double nuevoPrecio,
                          String horaApertura, String horaCierre, Integer duracionTurnoMin, String diasSemana) {
         Cancha cancha = obtenerPorId(id);
+
+        // El horario resultante (el nuevo o, si no se manda, el que ya tenía) tiene que ser coherente.
+        validarHorario(
+                horaApertura != null && !horaApertura.isBlank() ? horaApertura : cancha.getHoraApertura(),
+                horaCierre   != null && !horaCierre.isBlank()   ? horaCierre   : cancha.getHoraCierre());
 
         if (nuevoNombre != null && !nuevoNombre.isBlank()) {
             cancha.setNombre(nuevoNombre);
@@ -113,6 +119,23 @@ public class CanchaService {
             throw new UsuarioNoEncontradoException("Cancha no encontrada.");
         }
         repo.deleteById(id);
+    }
+
+    // ── Validación horario ────────────────────────────────────────────────────
+
+    /** La cancha abre y cierra el mismo día: el cierre tiene que ser posterior a la apertura. */
+    static void validarHorario(String apertura, String cierre) {
+        java.time.LocalTime abre;
+        java.time.LocalTime cierra;
+        try {
+            abre = java.time.LocalTime.parse(apertura);
+            cierra = java.time.LocalTime.parse(cierre);
+        } catch (RuntimeException e) {
+            throw new IllegalArgumentException("Horario inválido: usá el formato HH:mm (por ejemplo 08:00).");
+        }
+        if (!cierra.isAfter(abre)) {
+            throw new IllegalArgumentException("El horario de cierre debe ser posterior al de apertura.");
+        }
     }
 
     // ── Validación tipo ───────────────────────────────────────────────────────

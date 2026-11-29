@@ -234,6 +234,11 @@ function Admin() {
   const handleCrearCancha = async (e) => {
     e.preventDefault();
     setFormCancha(f => ({ ...f, error: "" }));
+    // "HH:MM" con ceros a la izquierda se compara bien como texto.
+    if (formCancha.horaCierre <= formCancha.horaApertura) {
+      setFormCancha(f => ({ ...f, error: "El horario de cierre debe ser posterior al de apertura." }));
+      return;
+    }
     try {
       await apiFetch(`/canchas/sede/${formCancha.sedeId}`, {
         method: "POST",
