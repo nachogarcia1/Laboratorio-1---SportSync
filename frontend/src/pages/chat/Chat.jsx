@@ -31,6 +31,7 @@ function Chat() {
 
     const client = new Client({
       brokerURL: WS_URL,
+      connectHeaders: { Authorization: `Bearer ${sessionStorage.getItem("token")}` },
       onConnect: () => {
         setConectado(true);
         client.subscribe(`/topic/chat/usuario/${usuario.id}`, (frame) => {

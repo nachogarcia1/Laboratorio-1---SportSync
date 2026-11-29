@@ -299,6 +299,7 @@ function Admin() {
 
     const client = new Client({
       brokerURL: WS_URL,
+      connectHeaders: { Authorization: `Bearer ${sessionStorage.getItem("token")}` },
       onConnect: () => {
         client.subscribe("/topic/chat/admin", (frame) => {
           const msg = JSON.parse(frame.body);
