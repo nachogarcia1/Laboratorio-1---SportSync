@@ -36,7 +36,8 @@ class AcreditarSocioTest {
         suspensionRepo = mock(SuspensionRepository.class);
         PasswordEncoder encoder = mock(PasswordEncoder.class);
         pasarela = mock(PasarelaPago.class);
-        service = new UsuarioService(repo, encoder, suspensionRepo, membresiaRepo, pasarela);
+        service = new UsuarioService(repo, encoder, suspensionRepo, membresiaRepo, pasarela,
+                org.mockito.Mockito.mock(MembresiaService.class));
 
         usuario = new Usuario();
         usuario.setEmail("test@mail.com");

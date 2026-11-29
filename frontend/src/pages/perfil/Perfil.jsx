@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { apiFetch } from "../../utils/api";
+import { sincronizarMembresia } from "../../utils/membresia";
 import NavbarPrivate from "../../components/navbar/NavbarPrivate";
 import Footer from "../../components/footer/Footer";
 import "./Perfil.css";
@@ -37,6 +38,7 @@ function Perfil() {
   const [preferencias,   setPreferencias]   = useState({ recibirRecordatorios: true, recibirPromociones: true });
   const [guardandoPref,  setGuardandoPref]  = useState(false);
   const [errorPref,      setErrorPref]      = useState("");
+  const [membresia,      setMembresia]      = useState(null);   // { estado, fechaInicio, fechaVencimiento, diasRestantes }
 
   useEffect(() => {
     if (!usuario) return;
@@ -51,6 +53,15 @@ function Perfil() {
         if (califs.status   === "fulfilled") setCalificaciones(califs.value);
       })
       .finally(() => setLoadingStats(false));
+  }, []);
+
+  // Estado real de la membresía: las fechas no viajan en el login, y puede haber vencido desde la última vez.
+  useEffect(() => {
+    sincronizarMembresia().then(res => {
+      if (!res) return;
+      setMembresia(res.membresia);
+      setUsuario(res.usuario);
+    });
   }, []);
 
   useEffect(() => {
@@ -174,6 +185,7 @@ function Perfil() {
       sessionStorage.setItem("token", data.token);
       sessionStorage.setItem("usuario", JSON.stringify(usuarioActualizado));
       setUsuario(usuarioActualizado);
+      setMembresia({ estado: "VIGENTE", fechaInicio: data.fechaInicioSocio, fechaVencimiento: data.fechaVencimientoSocio });
       setModalSocio(false);
     } catch (err) {
       setErrorSocio(err.message);
@@ -192,6 +204,7 @@ function Perfil() {
       sessionStorage.setItem("token", data.token);
       sessionStorage.setItem("usuario", JSON.stringify(usuarioActualizado));
       setUsuario(usuarioActualizado);
+      setMembresia({ estado: "SIN_MEMBRESIA" });
       setModalConfirmarCancelar(false);
     } catch (err) {
       console.error(err);
@@ -248,8 +261,13 @@ function Perfil() {
               {usuario?.rol === "SOCIO" ? (
                 <>
                   <h4 className="perfil-socio__title">Membresía Activa</h4>
-                  <p className="perfil-socio__info">✓ Socio desde: <strong>{formatFecha(usuario.fechaInicioSocio)}</strong></p>
-                  <p className="perfil-socio__info">✓ Válida hasta: <strong>{formatFecha(usuario.fechaVencimientoSocio)}</strong></p>
+                  <p className="perfil-socio__info">✓ Socio desde: <strong>{formatFecha(membresia?.fechaInicio || usuario.fechaInicioSocio)}</strong></p>
+                  <p className="perfil-socio__info">✓ Válida hasta: <strong>{formatFecha(membresia?.fechaVencimiento || usuario.fechaVencimientoSocio)}</strong></p>
+                  {membresia?.diasRestantes != null && membresia.diasRestantes <= 30 && (
+                    <p className="perfil-socio__info" style={{ color: "#b45309" }}>
+                      ⚠ {membresia.diasRestantes === 0 ? "Vence hoy" : `Vence en ${membresia.diasRestantes} día${membresia.diasRestantes === 1 ? "" : "s"}`}
+                    </p>
+                  )}
                   <p className="perfil-socio__info">✓ Descuentos exclusivos activos</p>
                   <button className="perfil-socio__btn perfil-socio__btn--info" onClick={() => setModalBeneficios(true)}>
                     ℹ Ver beneficios
@@ -260,6 +278,20 @@ function Perfil() {
                   >
                     Cancelar membresía
                   </button>
+                </>
+              ) : membresia?.estado === "VENCIDA" ? (
+                <>
+                  <h4 className="perfil-socio__title" style={{ color: "#b42318" }}>Membresía vencida</h4>
+                  <p className="perfil-socio__info">Tu membresía venció el <strong>{formatFecha(membresia.fechaVencimiento)}</strong>.</p>
+                  <p className="perfil-socio__info">Ya no tenés los descuentos ni los beneficios de socio.</p>
+                  <div className="perfil-socio__actions">
+                    <button className="perfil-socio__btn" onClick={() => setModalSocio(true)}>
+                      Renovar membresía
+                    </button>
+                    <button className="perfil-socio__info-btn" onClick={() => setModalBeneficios(true)} title="Ver beneficios">
+                      ℹ
+                    </button>
+                  </div>
                 </>
               ) : (
                 <>

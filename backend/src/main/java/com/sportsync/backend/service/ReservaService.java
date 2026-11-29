@@ -41,6 +41,7 @@ public class ReservaService {
     private final ReservaEquipamientoRepository reservaEquipRepo;
     private final PrecioInteligenteService precioService;
     private final ExpiracionReservasService expiracionService;
+    private final MembresiaService membresiaService;
 
     // Horas mínimas para cancelar sin multa (configurable)
     private static final int HORAS_MIN_CANCELACION = 2;
@@ -62,7 +63,9 @@ public class ReservaService {
                           UsuarioRepository usuarioRepo,
                           ItemEquipamientoRepository itemRepo,
                           ReservaEquipamientoRepository reservaEquipRepo, PrecioInteligenteService precioService,
-                          ExpiracionReservasService expiracionService) {
+                          ExpiracionReservasService expiracionService,
+                          MembresiaService membresiaService) {
+        this.membresiaService = membresiaService;
         this.reservaRepo = reservaRepo;
         this.canchaRepo = canchaRepo;
         this.usuarioRepo = usuarioRepo;
@@ -142,6 +145,8 @@ public class ReservaService {
             throw new TurnoNoDisponibleException(MENSAJE_TURNO_NO_DISPONIBLE);
         }
 
+        // Si la membresía venció, deja de ser socio antes de calcular precios y límites.
+        membresiaService.vencerDelUsuario(req.getUsuarioId());
         Usuario usuario = usuarioRepo.findById(req.getUsuarioId())
                 .orElseThrow(() -> new UsuarioNoEncontradoException("Usuario no encontrado."));
 
@@ -292,6 +297,7 @@ public class ReservaService {
      */
     @Transactional
     public List<Reserva> crearEvento(CrearEventoRequest req) {
+        membresiaService.vencerDelUsuario(req.getUsuarioId());
         Usuario usuario = usuarioRepo.findById(req.getUsuarioId())
                 .orElseThrow(() -> new UsuarioNoEncontradoException("Usuario no encontrado."));
         if (usuario.getRol() != Rol.SOCIO) {
@@ -493,6 +499,7 @@ public class ReservaService {
 
         boolean esSocio = false;
         if (usuarioId != null) {
+            membresiaService.vencerDelUsuario(usuarioId);
             Usuario u = usuarioRepo.findById(usuarioId).orElse(null);
             esSocio = u != null && u.getRol() == Rol.SOCIO;
         }

@@ -76,6 +76,7 @@ public class Security {
                         /*ADMIN (usuarios, críticas, reportes, precios, chat)*/
                         .requestMatchers("/usuarios").hasRole("ADMIN")
                         .requestMatchers("/usuarios/buscar").hasRole("ADMIN")
+                        .requestMatchers("/usuarios/membresias").hasRole("ADMIN")
                         .requestMatchers(
                                 org.springframework.http.HttpMethod.PUT,
                                 "/usuarios/*/suspender", "/usuarios/*/rehabilitar"

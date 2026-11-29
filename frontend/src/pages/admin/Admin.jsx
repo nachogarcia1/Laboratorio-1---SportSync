@@ -75,6 +75,7 @@ function Admin() {
   const [errorBusqueda,    setErrorBusqueda]     = useState("");
   const [diasSuspension,   setDiasSuspension]    = useState(7);
   const [usuarios,         setUsuarios]          = useState([]);
+  const [membresias,       setMembresias]        = useState({});   // usuarioId → { estado, fechaVencimiento }
   const [filtroUsuario,    setFiltroUsuario]     = useState("TODOS");
   const [emailCalificar,   setEmailCalificar]    = useState("");
   const [usuarioTarget,    setUsuarioTarget]     = useState(null);
@@ -281,6 +282,7 @@ function Admin() {
     }
     if (seccion === "usuarios") {
       apiFetch("/usuarios").then(setUsuarios).catch(console.error);
+      apiFetch("/usuarios/membresias").then(setMembresias).catch(console.error);
     }
     if (seccion === "precios") {
       setLoadingPrecios(true);
@@ -894,6 +896,16 @@ function Admin() {
                             {u.estado === "ACTIVO" ? "Activo" :
                              u.estado === "SUSPENDIDO_TEMPORAL" ? `Susp. hasta ${u.suspendidoHasta}` : "Susp. perm."}
                           </span>
+                          {membresias[u.id]?.estado === "VIGENTE" && (
+                            <span className="admin-lista__subtipo">
+                              ⭐ Socio · vence el {membresias[u.id].fechaVencimiento.split("-").reverse().join("/")}
+                            </span>
+                          )}
+                          {membresias[u.id]?.estado === "VENCIDA" && (
+                            <span className="admin-lista__subtipo" style={{ color: "#b42318" }}>
+                              ⚠ Membresía vencida el {membresias[u.id].fechaVencimiento.split("-").reverse().join("/")}
+                            </span>
+                          )}
                         </div>
                         <div className="admin-lista__menu">
                           <button

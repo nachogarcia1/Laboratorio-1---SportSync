@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { apiFetch } from "../../utils/api";
+import { sincronizarMembresia } from "../../utils/membresia";
 import NavbarPrivate from "../../components/navbar/NavbarPrivate";
 import Footer from "../../components/footer/Footer";
 import FormularioTarjeta from "../../components/FormularioTarjeta";
@@ -22,6 +23,11 @@ function Home() {
     try { return JSON.parse(sessionStorage.getItem("usuario")); }
     catch { return null; }
   });
+
+  // Si la membresía venció desde la última vez, el usuario pasa a verse como no socio.
+  useEffect(() => {
+    sincronizarMembresia().then(res => { if (res) setUsuario(res.usuario); });
+  }, []);
 
   const [modalSocio,      setModalSocio]      = useState(false);
   const [modalBeneficios, setModalBeneficios] = useState(false);

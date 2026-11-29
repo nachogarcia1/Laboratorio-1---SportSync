@@ -3,6 +3,7 @@ package com.sportsync.backend.controller;
 import com.sportsync.backend.model.entidades.Usuario;
 import com.sportsync.backend.service.UsuarioService;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import com.sportsync.backend.model.admin.Membresia;
 
@@ -17,11 +18,14 @@ public class UsuarioController {
     private final com.sportsync.backend.service.VerificacionService verificacionService;
     private final com.sportsync.backend.service.GoogleTokenVerifier googleTokenVerifier;
     private final com.sportsync.backend.config.JwtUtil jwtUtil;
+    private final com.sportsync.backend.service.MembresiaService membresiaService;
 
     public UsuarioController(UsuarioService service,
                              com.sportsync.backend.service.VerificacionService verificacionService,
                              com.sportsync.backend.service.GoogleTokenVerifier googleTokenVerifier,
-                             com.sportsync.backend.config.JwtUtil jwtUtil) {
+                             com.sportsync.backend.config.JwtUtil jwtUtil,
+                             com.sportsync.backend.service.MembresiaService membresiaService) {
+        this.membresiaService = membresiaService;
         this.service = service;
         this.verificacionService = verificacionService;
         this.googleTokenVerifier = googleTokenVerifier;
@@ -113,6 +117,24 @@ public class UsuarioController {
         } catch (Exception e) {
             return ResponseEntity.status(404).body(Map.of("error", e.getMessage()));
         }
+    }
+
+    // GET /usuarios/{id}/membresia — estado real de la membresía: VIGENTE, VENCIDA o SIN_MEMBRESIA (T-32).
+    // Si ya venció, en este momento el usuario pasa a NO_SOCIO.
+    @GetMapping("/{id}/membresia")
+    @PreAuthorize("@authz.esUsuarioOAdmin(#id)")
+    public ResponseEntity<?> membresia(@PathVariable Long id) {
+        try {
+            return ResponseEntity.ok(membresiaService.estado(id));
+        } catch (Exception e) {
+            return ResponseEntity.status(404).body(Map.of("error", "Usuario no encontrado."));
+        }
+    }
+
+    // GET /usuarios/membresias — (admin) estado de la membresía de cada usuario que alguna vez tuvo una.
+    @GetMapping("/membresias")
+    public Map<Long, Map<String, Object>> membresias() {
+        return membresiaService.estadosDeTodos();
     }
 
     @GetMapping("/{id}")
