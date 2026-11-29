@@ -1,69 +1,32 @@
-# SportSync: relevamiento técnico y backlog
+# SportSync: backlog para el final
 
-Relevamiento de solo lectura del repositorio. Este documento contiene el diagnóstico, el flujo de trabajo y el plan de implementación en tickets.
+Este backlog se basa en el **mail del profesor** (requisitos para el final). Se hace **exactamente lo que pide, ni más ni menos**: todo lo que el mail no pide queda fuera de alcance. El relevamiento técnico anterior y los tickets de calidad que ya no se persiguen quedan en el historial de git.
 
 ---
 
-# Diagnóstico
+# Qué pide el mail
 
-## 1. Arquitectura
-- Monorepo con `backend/`, `frontend/`, `db/` y `docker-compose.yml`. El `package.json` de la raíz es un residuo (solo `react-router-dom`, mezcla npm con el pnpm del frontend).
-- **Backend:** Spring Boot 4.0.5, Maven, Java 17 en `pom.xml` y 21 en el Dockerfile (inconsistente).
-  - Dependencias: JPA, Security + JWT (jjwt), WebSocket STOMP, Mail, Hibernate Spatial/PostGIS y Mercado Pago SDK.
-  - Capas: `config`, `controller` (11), `service`, `repository` (14), `dto`, `model`.
-- **Frontend:** React 19 + Vite 8, JavaScript sin TypeScript, pnpm, `react-router-dom`, STOMP, Leaflet. Sin librería de estado ni cliente HTTP (usa `fetch`).
-  - `Admin.jsx` tiene 1648 líneas y `SedeDetalle.jsx` 575.
-  - `HacerReserva.jsx` es código muerto.
-  - No hay ruta 404.
-- **Datos:** solo PostgreSQL 16 + PostGIS.
-  - Migraciones SQL manuales en `db/migrations` (9 scripts) combinadas con `ddl-auto=update`.
-  - No hay base no relacional, aunque el README la declara.
+**Mejoras para el final**
+1. Poder visualizar los extras en las reservas que hice.
+2. Mostrar bien la información de las membresías expiradas.
+3. Los emails de promociones siguen llegando aunque estén deshabilitados.
+4. Revisar que el límite de 2 reservas máximo sea solo para activas y no cuente las expiradas/canceladas.
 
-## 2. Infraestructura
-- `docker-compose.yml` levanta `db` (postgis 16-3.4, puerto 5434), `backend` (8080) y `frontend` (5173).
-- El frontend en Docker corre el servidor de desarrollo de Vite, no un build de producción.
-- No hay healthchecks, el `depends_on` no espera a que la base esté lista, y no hay cloud ni IaC.
-- El compose **no pasa** `JWT_SECRET`, `MAIL_*`, `GOOGLE_OAUTH_CLIENT_ID` ni `MP_*` al contenedor del backend (no hay `env_file`).
-- Las credenciales de la base están en texto plano en el compose y en `application.properties`.
-- Servicios externos: SMTP (Gmail), Google OAuth, Mercado Pago (más ngrok para el webhook) y Nominatim/OSM.
+**Mejoras de UI**
+5. No permitir crear canchas con horario de cierre antes del horario de apertura.
+6. No tener que recargar para ver canchas/sedes creadas.
 
-## 3. Configuración y automatización
-- **Variables del backend:** `MAIL_HOST/PORT/USERNAME/PASSWORD/FROM`, `GOOGLE_OAUTH_CLIENT_ID`, `JWT_SECRET`, `MP_ACCESS_TOKEN`, `MP_WEBHOOK_URL`, `FRONTEND_URL`, `PAGOS_SIMULACION`, `VERIF_DEV_LOG` y `SPRING_DATASOURCE_*`.
-  - `backend/.env.example` solo documenta una parte: faltan `MP_*`, `FRONTEND_URL`, `PAGOS_SIMULACION` y `VERIF_DEV_LOG`.
-  - `JWT_SECRET` tiene un valor por defecto hardcodeado en `application.properties`.
-- **Variables del frontend:** solo `VITE_GOOGLE_CLIENT_ID`. No hay `frontend/.env.example`.
-  - `API_URL` está hardcodeada a `http://localhost:8080` en `utils/api.js:1`, y el WebSocket (`Chat.jsx:28`, `Admin.jsx:300`) y el CSV (`Admin.jsx:664`) también.
-- **Git hooks:** ninguno. `.github/` solo tiene artefactos de una extensión de IDE (java-upgrade).
-- **CI/CD:** no hay `.github/workflows/`. No hay build, lint, tests ni deploy automáticos.
-- **Calidad:** ESLint 9 en el frontend (sin Prettier). El backend tiene 24 tests unitarios, y el Dockerfile compila con `-DskipTests`. El frontend no tiene tests.
+**Casos de uso para el final**
+7. Integración con Mercado Pago para los pagos de las reservas **y las membresías**.
+8. Deploy de backend, frontend y base de datos.
+9. Socios que puedan reservar muchas canchas para un evento (por ejemplo, todas las canchas de una sede el domingo).
+10. Login con Google.
 
-## 4. Estado actual vs. requerimientos (README)
-
-| Requerimiento | Estado |
-|---|---|
-| Registro, login, verificación de email, Google OAuth | Hecho |
-| Socios / no socios (descuento 10%, límites de reservas y anticipación) | Hecho. La membresía nunca vence (falta job). |
-| Consulta de disponibilidad "en tiempo real" | Parcial. Consulta bajo demanda, sin polling ni push. |
-| Reserva con control de concurrencia | **Faltante.** Race condition entre `existeSolapamiento` y `save`. |
-| Precio dinámico | Hecho (`PrecioInteligenteService`). Usa horario global 8–22 y constantes hardcodeadas. |
-| Servicios adicionales (equipamiento) | Parcial. El stock se valida pero no se descuenta ni se repone. |
-| Panel admin (sedes, canchas, reservas, usuarios) | Hecho. Es un único archivo monolítico. |
-| Pagos | Mock + Mercado Pago opcional. Los pendientes no expiran y el webhook no valida firma. |
-| Recordatorios | Solo el flag `recibirRecordatorios`. No se encontró ningún envío (hay que confirmarlo en el código de los schedulers). |
-| GPS y mapa | Hecho |
-| Chat de soporte | Hecho. El WebSocket no está autenticado. |
-| Bases relacionales **y no relacionales** | **Faltante.** Solo existe PostgreSQL. |
-
-## 5. Riesgos de seguridad y corrección detectados
-1. **Race condition en reservas.** Sin lock, `@Version`, constraint única ni exclusion constraint. `PENDIENTE_PAGO` no bloquea el turno, y al confirmar no se revalida.
-2. **IDOR.** `POST /reservas`, `GET /reservas/usuario/{id}`, `PUT /reservas/{id}/cancelar` (con `usuarioId` en el body) y los endpoints de pagos toman el id del cliente sin compararlo con el JWT.
-3. **`PUT /equipamiento/{id}` y `/{id}/toggle` no exigen ADMIN.** Caen en `anyRequest().authenticated()`.
-4. **`JWT_SECRET` por defecto** en el repo, y credenciales de DB en texto plano.
-5. **`POST /reservas` crea reservas ACTIVAS sin pago.** Convive con `/pagos/iniciar`. Decidido: se elimina (T-24).
-6. **WebSocket `/ws` público**, y el cliente no envía el token.
-7. **`/pagos/simular` queda habilitado** cuando falta el token de Mercado Pago, y el webhook de MP no valida firma.
-8. **Sin `@ControllerAdvice`.** Los códigos de error son inconsistentes (ej. 404 para cualquier excepción en `POST /reservas`).
-9. **Migraciones inconsistentes.** `ddl-auto=update` convive con scripts manuales. Latitud/longitud se eliminan en la 02 y se reagregan en la 09. El `README` de migraciones solo lista la 01 y la 02.
+**Para la presentación**
+11. Presentación no técnica: de qué consiste la app, comparación con otras apps similares y en qué se diferencia, y demo de los casos de uso (con historias).
+12. Presentación técnica: arquitectura, tecnologías y justificación de decisiones.
+13. Base de datos con información real.
+14. Todos los casos de uso funcionando; si algo está incompleto es preferible presentarse en la siguiente fecha.
 
 ---
 
@@ -84,273 +47,148 @@ Regla general: **un ticket = una rama = un PR**. Este flujo se aplica a todos lo
 
 ---
 
-# Tickets (ordenados por prioridad y dependencias)
+# Estado
 
-Convención: **P0** crítico/seguridad, **P1** requisito faltante, **P2** infra y calidad, **P3** mejoras. **T-00** es prerrequisito de todos los demás.
+## Hecho (mergeado a `main`)
+| Ticket | Qué |
+|---|---|
+| T-00 | Flujo de trabajo (GitHub Flow) |
+| T-01 | Control de concurrencia en reservas (restricción de exclusión) |
+| T-02 | Expiración de reservas `PENDIENTE_PAGO` |
+| T-03 / T-04 | Autorización por dueño y huecos de autorización cerrados |
+| T-05 | Secretos y configuración segura |
+| T-06 | WebSocket autenticado y firma del webhook de Mercado Pago |
+| T-13 | Migraciones SQL ordenadas (sin Flyway) |
+| T-15 | Frontend configurable por entorno |
+| T-16 | CI con GitHub Actions |
+| T-24 | Se elimina `POST /reservas` directo |
+| T-25 | Chat: el admin responde desde el panel |
+| T-26 | Despliegue en Render y Vercel |
+| punto 10 | Login con Google (probado en el despliegue) |
 
-## P0: Proceso, seguridad y corrección
+## En curso
+- **T-27** Validar Mercado Pago real. El código está endurecido y la rama está pusheada, pero **no se pudo ver un cobro real** (las cuentas de prueba no permiten iniciar sesión en el checkout y la API responde `Unauthorized use of live credentials`). Conviene consultarlo por mail al profesor.
 
-### T-00 Workflow de commit y push (GitHub Flow)
-- **Objetivo:** dejar definido y documentado en el repo cómo se ramifica, se commitea, se pushea y se mergea, para tener trazabilidad ticket por ticket.
-- **Área:** Infra / Docs.
-- **Criterios de aceptación:**
-  - `CONTRIBUTING.md` en la raíz con el flujo de la sección "Flujo de trabajo": nomenclatura de ramas, formato de commits (Conventional Commits + id de ticket), reglas de push y estrategia de merge.
-  - `.github/pull_request_template.md` con ticket vinculado, descripción, cómo se probó y checklist de criterios de aceptación.
-  - Reglas de protección de `main` configuradas en GitHub (acción manual del usuario, documentada en `CONTRIBUTING.md`): PR obligatorio, sin push directo, sin force-push, rama actualizada antes de mergear y borrado automático de ramas mergeadas. Los checks obligatorios se suman cuando exista T-16.
-  - La convención de mensajes de commit queda documentada con ejemplos. Un hook `commit-msg` que la valide es opcional y va en T-17.
-  - El propio T-00 se entrega en la rama `chore/T-00-workflow` mediante un PR, como primer caso del flujo.
-- **Dependencias:** ninguna. Es el primer ticket que se trabaja.
-
-### T-24 Eliminar `POST /reservas` directo
-- **Decisión:** se elimina el endpoint. Toda reserva se crea por el flujo con pago (`/pagos/iniciar`).
-- **Objetivo:** que no existan reservas ACTIVAS creadas sin pasar por el pago.
-- **Área:** Backend / Frontend.
-- **Criterios de aceptación:**
-  - Se elimina `POST /reservas` (controlador, regla en `Security.java` y DTO si queda sin uso). La lógica de `ReservaService.crearReservaConEstado` que usa el flujo de pago se conserva.
-  - Se verifica que el frontend no lo usa: se revisa `HacerReserva.jsx` y `SedeDetalle.jsx` (si alguno lo llama, pasa al flujo de pago).
-  - Se actualizan o eliminan los tests y el archivo `usuario.http` que lo usen.
-  - El flujo completo de reserva con pago sigue funcionando (prueba manual y tests existentes).
-- **Dependencias:** T-00.
-
-### T-25 Chat: el admin no debe usar el hilo de usuario
-- **Problema:** la barra de navegación muestra "💬 Chat" también al admin. Ese enlace abre el chat de usuario, donde el admin escribe como `USUARIO` en su propio hilo y se contesta a sí mismo, mientras los mensajes de los usuarios esperan en el panel "Chat Soporte".
-- **Área:** Frontend.
-- **Criterios de aceptación:**
-  - Para el rol ADMIN, la navegación no muestra "💬 Chat" sino un acceso a "Chat Soporte" del panel admin, que abre directo esa sección.
-  - Si un admin entra a `/chat`, se lo redirige al panel admin (sección chat).
-  - Un test de punta a punta del chat (WebSocket + REST): el usuario escribe, el admin lo ve y responde, y el usuario recibe la respuesta.
-- **Dependencias:** T-00.
-
-### T-01 Control de concurrencia en reservas
-- **Objetivo:** que dos requests simultáneos no puedan reservar el mismo turno.
-- **Área:** Backend / DB.
-- **Criterios de aceptación:**
-  - Existe una constraint de exclusión (o equivalente) sobre cancha, fecha y rango horario para reservas `ACTIVA` y `PENDIENTE_PAGO`.
-  - El segundo intento concurrente recibe 409 y no 500.
-  - Un test de concurrencia con N hilos sobre el mismo turno termina con exactamente 1 reserva.
-  - Hay un script de migración con su rollback en `db/migrations`.
-- **Dependencias:** T-00.
-
-### T-02 Bloqueo temporal de turnos con expiración de `PENDIENTE_PAGO`
-- **Objetivo:** que una reserva pendiente de pago bloquee el turno y libere el cupo si no se paga.
-- **Área:** Backend.
-- **Criterios de aceptación:**
-  - `existeSolapamiento` considera `PENDIENTE_PAGO`.
-  - Un job programado pasa a `VENCIDO`/`CANCELADA` las reservas y pagos pendientes pasado un TTL configurable.
-  - Al confirmar el pago se revalida que el turno siga disponible.
-  - Tests del job y de la revalidación.
-- **Dependencias:** T-00, T-01.
-
-### T-03 Autorización por dueño (corregir IDOR)
-- **Objetivo:** que el usuario autenticado solo opere sobre sus propios recursos.
-- **Área:** Backend.
-- **Criterios de aceptación:**
-  - `/reservas` (listar por usuario, cancelar) y `/pagos/*` toman el usuario del JWT. Si el id recibido no coincide, responde 403, salvo para ADMIN.
-  - Tests de seguridad que prueban acceso cruzado entre dos usuarios.
-- **Dependencias:** T-00, T-24.
-
-### T-04 Cerrar huecos de autorización
-- **Objetivo:** que `PUT /equipamiento/{id}` y `/{id}/toggle` exijan ADMIN, y revisar el resto de reglas.
-- **Área:** Backend.
-- **Criterios de aceptación:**
-  - Los endpoints de escritura de equipamiento devuelven 403 a un usuario no admin.
-  - Se elimina la regla duplicada de `/canchas/buscar`.
-  - Hay una tabla endpoint × rol documentada y un test de cada regla.
-- **Dependencias:** T-00.
-
-### T-05 Gestión de secretos y configuración segura
-- **Objetivo:** sacar secretos y valores por defecto inseguros del repo.
-- **Área:** Backend / Infra.
-- **Criterios de aceptación:**
-  - `JWT_SECRET` no tiene default: la app falla al arrancar si falta (salvo en el perfil `dev`).
-  - Las credenciales de la base salen de variables de entorno, no del compose ni de `application.properties`.
-  - `backend/.env.example` documenta todas las variables (`MP_*`, `FRONTEND_URL`, `PAGOS_SIMULACION`, `VERIF_DEV_LOG`).
-  - `PAGOS_SIMULACION` y `/pagos/simular` quedan limitados al perfil `dev`.
-- **Dependencias:** T-00.
-
-### T-06 Autenticar el WebSocket y validar el webhook de pagos
-- **Objetivo:** que solo usuarios autenticados usen el chat, y que el webhook de Mercado Pago sea verificable.
-- **Área:** Backend / Frontend.
-- **Criterios de aceptación:**
-  - El handshake o `CONNECT` STOMP valida el JWT, y el cliente envía el token en `connectHeaders`.
-  - Un usuario no puede suscribirse al topic de otro usuario.
-  - El webhook valida la firma de Mercado Pago, o descarta notificaciones cuyo estado no coincida con el consultado a la API.
-- **Dependencias:** T-00, T-03.
-
-### T-07 Manejo global de errores
-- **Objetivo:** respuestas de error consistentes.
-- **Área:** Backend.
-- **Criterios de aceptación:**
-  - Hay un `@ControllerAdvice` con cuerpo de error uniforme.
-  - Se usan 400, 401, 403, 404, 409 y 422 donde corresponde, y ningún controller convierte excepciones genéricas en 404.
-  - El frontend sigue funcionando con el nuevo formato (`apiFetch`).
-- **Dependencias:** T-00, T-01, T-03.
-
-## P1: Requisitos del README sin cumplir
-
-### T-08 Base de datos no relacional (MongoDB) — DESCARTADO
-- **Decisión (2026-11-28):** se descarta para terminar antes. El chat sigue en PostgreSQL (`mensaje_chat`).
-- **Consecuencia:** el requisito "bases relacionales y no relacionales" del README queda sin cumplir. T-23 debe corregir esa afirmación del README para que no prometa algo que no existe.
-
-### T-09 Disponibilidad en tiempo real
-- **Objetivo:** que la grilla de turnos se actualice sin acción del usuario.
-- **Área:** Backend / Frontend.
-- **Criterios de aceptación:**
-  - Se publica un evento por STOMP (`/topic/disponibilidad/{canchaId}`) al crear o cancelar una reserva.
-  - `SedeDetalle` se suscribe y actualiza la grilla, con polling como respaldo.
-  - Si dos usuarios ven el mismo turno, cuando uno reserva el otro lo ve ocupado en pocos segundos.
-- **Dependencias:** T-00, T-01, T-06.
-
-### T-10 Recordatorios de reservas
-- **Objetivo:** enviar recordatorios a quienes tienen `recibirRecordatorios = true`.
-- **Área:** Backend.
-- **Criterios de aceptación:**
-  - Un scheduler envía un email antes del turno (anticipación configurable), solo a usuarios con el flag activo.
-  - No se envía dos veces el mismo recordatorio.
-  - Se respeta la zona horaria de la sede, y hay tests con `Clock` fijo.
-- **Dependencias:** T-00. **Verificar primero** que no exista ya una implementación parcial en los schedulers.
-
-### T-11 Vencimiento de membresías
-- **Objetivo:** que el rol SOCIO caduque.
-- **Área:** Backend.
-- **Criterios de aceptación:**
-  - Un job diario pasa a NO_SOCIO las membresías con `fechaVencimiento` vencida y las marca como vencidas.
-  - Se avisa por email antes del vencimiento (opcional).
-  - Tests del job.
-- **Dependencias:** T-00.
-
-### T-12 Stock de equipamiento coherente
-- **Objetivo:** que el stock refleje las reservas.
-- **Área:** Backend.
-- **Criterios de aceptación:**
-  - El stock se descuenta al confirmar la reserva y se repone al cancelarla o vencer.
-  - La validación es segura ante concurrencia (lock o actualización atómica).
-  - Los tests cubren los casos de reserva, cancelación y carrera.
-- **Dependencias:** T-00, T-01, T-02.
-
-## P2: Infraestructura, CI y calidad
-
-### T-13 Ordenar las migraciones SQL manuales
-- **Decisión:** se mantienen los scripts manuales en `db/migrations` (no se adopta Flyway).
-- **Objetivo:** que los scripts manuales sean consistentes, estén documentados y permitan levantar una base desde cero.
-- **Área:** Backend / DB.
-- **Criterios de aceptación:**
-  - `db/migrations/README.md` lista los 9 scripts actuales, con su orden, su rollback y la convención para agregar nuevos (numeración, un rollback por script).
-  - Se resuelve la inconsistencia de latitud/longitud en `sede` (la 02 las elimina, la 09 las reagrega y `Sede.java` las usa).
-  - Hay un procedimiento documentado y probado para levantar una base vacía con el esquema completo.
-  - Se define el rol de `ddl-auto` junto con los scripts (documentado en el README de migraciones) para evitar divergencias entre Hibernate y el SQL.
-- **Dependencias:** T-00 (hacerlo antes de T-01 si se quiere evitar conflictos de esquema).
-
-### T-14 Docker Compose robusto
-- **Objetivo:** que el entorno local levante bien y de forma reproducible.
-- **Área:** Infra.
-- **Criterios de aceptación:**
-  - Healthcheck en `db` y `backend`, y `depends_on` con `condition: service_healthy`.
-  - `env_file` o `environment` pasa al backend todas las variables requeridas.
-  - Una versión de Java única entre `pom.xml` y el Dockerfile.
-  - Un `docker compose up` desde cero funciona siguiendo solo el README.
-- **Dependencias:** T-00, T-05.
-
-### T-15 Frontend configurable por entorno y build de producción
-- **Objetivo:** quitar los hardcodeos de `localhost` y servir un build real.
-- **Área:** Frontend / Infra.
-- **Criterios de aceptación:**
-  - `VITE_API_URL` y `VITE_WS_URL` reemplazan los usos de `localhost:8080` (`api.js`, `Chat.jsx`, `Admin.jsx`, CSV).
-  - Existe `frontend/.env.example`.
-  - Un Dockerfile de producción (build + nginx) y un servicio compose para él, además del modo dev.
-  - Se elimina `HacerReserva.jsx` (código muerto).
-- **Dependencias:** T-00.
-
-### T-16 Pipeline de CI en GitHub Actions
-- **Objetivo:** validar cada PR automáticamente.
-- **Área:** Infra.
-- **Criterios de aceptación:**
-  - Un workflow en PR y push a `main` con jobs de backend (`mvn verify` con Postgres/PostGIS como service, tests habilitados) y de frontend (`pnpm install`, lint y build).
-  - Caché de dependencias.
-  - Los jobs fallan ante errores, y se agregan como checks obligatorios en la protección de `main` definida en T-00 (a configurar en GitHub).
-  - Se quita `-DskipTests` del build de CI.
-- **Dependencias:** T-00, T-14, T-15.
-
-### T-17 Hooks de git y formato
-- **Objetivo:** frenar errores antes del commit.
-- **Área:** Frontend / Infra.
-- **Criterios de aceptación:**
-  - Husky (o equivalente) con `lint-staged` para ESLint en el frontend.
-  - Un hook `commit-msg` que valida el formato de commits definido en T-00 (Conventional Commits + id de ticket).
-  - Prettier configurado (opcional), con una nota en el README sobre cómo instalar los hooks.
-  - Se limpia el `package.json` y el `package-lock.json` de la raíz (o se convierten en el workspace real).
-- **Dependencias:** T-00, T-15.
-
-### T-18 Tests de backend para el núcleo del negocio
-- **Objetivo:** cubrir lo que hoy no tiene tests.
-- **Área:** Backend.
-- **Criterios de aceptación:**
-  - Tests de `ReservaService` (reglas de socio y no socio, antelación, límites, precio con iluminación y equipamiento).
-  - Tests de `PrecioInteligenteService`.
-  - Tests de seguridad por rol (MockMvc).
-  - `BackendApplicationTests` corre contra Testcontainers y no requiere una base externa.
-- **Dependencias:** T-00, T-03, T-04.
-
-### T-19 Tests de frontend
-- **Objetivo:** tener una base de tests.
-- **Área:** Frontend.
-- **Criterios de aceptación:**
-  - Vitest + Testing Library con un script `test`, ejecutado en CI.
-  - Tests de `apiFetch` (401, errores) y de las rutas protegidas (`ProtectedRoute`, `AdminRoute`).
-  - Al menos un test del flujo de reserva con la API mockeada.
-- **Dependencias:** T-00, T-16.
-
-## P3: Mejoras
-
-### T-20 Contexto de autenticación y 404
-- **Objetivo:** centralizar la sesión.
-- **Área:** Frontend.
-- **Criterios de aceptación:**
-  - Un `AuthContext` con login, logout y expiración del token. `ProtectedRoute` valida la expiración.
-  - Una ruta comodín 404.
-  - Las páginas dejan de leer `sessionStorage` directamente.
-- **Dependencias:** T-00, T-15.
-
-### T-21 Dividir `Admin.jsx`
-- **Objetivo:** mantenibilidad del panel admin.
-- **Área:** Frontend.
-- **Criterios de aceptación:**
-  - `Admin.jsx` queda como contenedor, y cada sección (usuarios, sedes, canchas, equipamiento, precios, reportes, chat) pasa a su propio componente, sin cambios de comportamiento.
-  - Los estilos inline pasan a CSS.
-- **Dependencias:** T-00, T-19 (para tener una red de seguridad).
-
-### T-22 Parametrizar constantes de negocio y horarios por cancha
-- **Objetivo:** que el negocio se configure sin recompilar.
-- **Área:** Backend.
-- **Criterios de aceptación:**
-  - El 10% de socio, el recargo de iluminación, los límites y `max-fraccion-descuento` y `sportsync.socio.cuota` están en `application.properties` y documentados.
-  - `PrecioInteligenteService` genera los slots con el horario y los días de cada cancha, no con 8–22 fijo.
-  - Se corrige el nombre engañoso `peakCount`.
-- **Dependencias:** T-00, T-18.
-
-### T-23 Documentación
-- **Objetivo:** que un compañero pueda levantar y entender el proyecto.
-- **Área:** Infra / Docs.
-- **Criterios de aceptación:**
-  - Un README con requisitos, setup (compose y local), variables, tests, arquitectura y la tabla endpoint × rol.
-  - Un `CLAUDE.md` con los comandos y las convenciones.
-  - Se corrige la afirmación sobre bases no relacionales porque no hay base no relacional (T-08 descartado).
-- **Dependencias:** T-00, T-14, T-16.
+## Descartado
+- **T-08** base no relacional (MongoDB): se descarta para terminar antes; todo queda en PostgreSQL.
 
 ---
 
-## Orden sugerido
-Todos los tickets dependen de T-00 y se trabajan de a uno por rama, siguiendo el flujo de arriba. Las agrupaciones indican qué tickets pueden elegirse en cualquier orden entre sí, no que se trabajen en paralelo sobre la misma rama.
-0. **Primero:** T-00.
-1. **Luego:** T-24 (antes que T-03), T-03, T-04, T-05, T-13.
-2. **Después:** T-01 → T-02 → T-12, y T-14, T-15.
-3. **Más tarde:** T-06, T-07, T-16, T-09, T-10, T-11.
-4. **Al final:** T-17, T-18, T-19, T-20, T-21, T-22, T-23.
+# Tickets pendientes (en este orden)
+
+## Bugs y mejoras (puntos 1 a 6 del mail)
+
+### T-29 El límite de reservas cuenta solo las vigentes (punto 4)
+- **Problema:** `ReservaService` cuenta todas las reservas `ACTIVA` del usuario sin mirar la fecha. No existe un estado "finalizada", así que las reservas pasadas siguen ocupando el cupo.
+- **Área:** Backend.
+- **Criterios de aceptación:**
+  - Solo cuentan las reservas `ACTIVA` cuyo turno todavía no terminó. Las canceladas, las vencidas y las pasadas no cuentan.
+  - Una reserva en `PENDIENTE_PAGO` también cuenta (evita superar el límite creando varias antes de pagar), mientras no venza.
+  - El mensaje de error aclara cuántas reservas vigentes tiene el usuario.
+  - Tests: usuario con reservas pasadas y canceladas puede reservar; con el límite de vigentes alcanzado, no.
+- **Dependencias:** ninguna.
+
+### T-30 Los emails de promociones respetan la preferencia (punto 3)
+- **Problema:** el mail dice que siguen llegando con la opción deshabilitada. En el código el job filtra por `recibirPromociones` y el perfil guarda y carga el valor, así que **primero hay que reproducirlo**.
+- **Área:** Backend / Frontend.
+- **Criterios de aceptación:**
+  - Se reproduce el caso con un test (usuario con el flag en `false` no recibe nada) y se corrige la causa real.
+  - Se revisa de punta a punta: guardar la preferencia, que persista, y que el recordatorio y las promociones usen cada uno su propio flag.
+  - Se revisa que ningún otro camino que envía promociones salte el filtro.
+- **Dependencias:** ninguna.
+
+### T-31 Ver los extras en "Mis reservas" (punto 1)
+- **Área:** Backend / Frontend.
+- **Criterios de aceptación:**
+  - Cada reserva de "Mis reservas" muestra sus extras (nombre y cantidad) y la iluminación si la tiene.
+  - El detalle de precio coincide con el total que se cobró.
+  - La respuesta del backend incluye los extras sin consultas extra por reserva (sin N+1).
+- **Dependencias:** ninguna.
+
+### T-32 Membresías expiradas (punto 2)
+- **Problema:** el perfil solo muestra "Válida hasta…". Una membresía vencida nunca deja de ser socio, y no se muestra su estado.
+- **Área:** Backend / Frontend.
+- **Criterios de aceptación:**
+  - Un job diario pasa a `NO_SOCIO` a quien tiene la membresía vencida y la marca como expirada.
+  - El perfil muestra claramente "Membresía vencida el DD/MM/AAAA" con la opción de renovarla, y los beneficios dejan de aplicarse.
+  - El panel de admin muestra el estado (vigente / vencida) y la fecha de vencimiento.
+  - Tests del job con el reloj fijo.
+- **Dependencias:** ninguna.
+
+### T-33 Validar el horario de las canchas (punto 5)
+- **Área:** Backend / Frontend.
+- **Criterios de aceptación:**
+  - El formulario no deja guardar una cancha con cierre menor o igual a la apertura, y muestra el motivo.
+  - El backend lo valida también y responde 400 (crear y editar).
+  - Tests de los dos casos.
+- **Dependencias:** ninguna.
+
+### T-34 Ver sedes y canchas creadas sin recargar (punto 6)
+- **Área:** Frontend.
+- **Criterios de aceptación:**
+  - Al crear, editar o borrar una sede o una cancha, la lista del admin se actualiza sola.
+  - Las pantallas de usuario (sedes, buscar canchas) muestran lo nuevo al volver a entrar, sin recargar el navegador.
+- **Dependencias:** ninguna.
+
+## Casos de uso (puntos 7 y 9 del mail)
+
+### T-35 Reservas en bloque para socios: evento (punto 9)
+- **Objetivo:** que un socio reserve varias canchas de una sede para el mismo día y horario (por ejemplo, todas las canchas de una sede el domingo).
+- **Área:** Backend / Frontend.
+- **Decisiones a confirmar antes de empezar:** tope de canchas por evento, si el pago es uno solo para todo el bloque, y si el límite de reservas vigentes aplica a los eventos. Si el profesor no lo aclara, se propone: solo socios, un pago para todo el bloque y los eventos no cuentan contra el límite.
+- **Criterios de aceptación:**
+  - Solo los socios ven y usan esta opción. Un no socio recibe 403.
+  - El socio elige sede, fecha y franja, y selecciona canchas (o "todas"). El sistema muestra cuáles están libres.
+  - La reserva es **todo o nada**: si una cancha ya está ocupada, no se crea ninguna y se informa cuál.
+  - Se paga una vez por el total, con el descuento de socio. Las reservas del bloque quedan agrupadas.
+  - Se puede cancelar el evento completo.
+  - Sin conflictos por pedidos simultáneos (se apoya en la restricción de la base).
+  - Tests de concurrencia y de todo o nada.
+- **Dependencias:** T-29.
+
+### T-36 Mercado Pago también en las membresías (punto 7)
+- **Problema:** hoy la membresía se paga solo con la tarjeta simulada.
+- **Área:** Backend / Frontend.
+- **Criterios de aceptación:**
+  - Al hacerse socio se puede pagar con Mercado Pago (preferencia, vuelta al sitio y webhook), con la misma máquina de estados que las reservas.
+  - La membresía se activa solo con el pago aprobado, y el pago queda registrado.
+  - Se reutiliza el código de T-27 sin duplicarlo.
+- **Dependencias:** T-27, T-32.
+
+## Cierre y presentación (puntos 8, 11, 12, 13 y 14)
+
+### T-37 Base de datos con información real (punto 13)
+- **Área:** Datos.
+- **Criterios de aceptación:**
+  - Un script de datos con sedes reales de Buenos Aires (con dirección y coordenadas reales), canchas, horarios, precios, equipamiento y algunas reservas y críticas.
+  - Se carga en la base local y en la de Render, y está documentado cómo repetirlo.
+  - Hay cuentas de demostración: admin, socio y no socio.
+- **Dependencias:** ninguna.
+
+### T-38 Cierre del despliegue (punto 8)
+- **Área:** Infra.
+- **Criterios de aceptación:**
+  - Cuenta admin creada en el despliegue y los casos de uso probados ahí.
+  - Evitar que el backend gratuito se duerma durante la demo (ping externo) y avisar del vencimiento de la base gratuita.
+  - Recordatorios y promociones con la zona horaria de Argentina, y el email de verificación funcionando.
+  - `docs/DESPLIEGUE.md` y el README actualizados (sin mencionar la base no relacional).
+- **Dependencias:** ninguna.
+
+### T-39 Material de la presentación (puntos 11, 12 y 14)
+- **Área:** Docs.
+- **Criterios de aceptación:**
+  - Guion de la presentación no técnica: de qué trata la app, comparación con otras apps similares y diferencias.
+  - Guion de la demo narrada con historias (por ejemplo "Juan quiere jugar al fútbol 5 cerca de su casa"), usando dos usuarios en ventanas distintas.
+  - Guion técnico: arquitectura, tecnologías y justificación de decisiones (concurrencia con restricción de exclusión, JWT, WebSocket, PostGIS, expiración de pendientes, etc.).
+  - Lista de verificación de que todos los casos de uso funcionan, antes de la fecha.
+- **Dependencias:** todos los anteriores.
+
+---
+
+# Fuera de alcance (el mail no lo pide)
+T-07 manejo global de errores, T-09 disponibilidad en tiempo real, T-10 recordatorios nuevos (los existentes se revisan en T-30 y T-38), T-12 stock de equipamiento, T-14 Docker Compose robusto, T-17 hooks de git, T-18 y T-19 tests ampliados, T-20 AuthContext y 404, T-21 dividir `Admin.jsx`, T-22 constantes configurables, T-23 documentación general (parte en T-38). Pendiente de seguridad no incluida: comprobar la propiedad del recurso en `/chat/historial`, `/usuarios/{id}` y `/criticas`.
 
 ## Decisiones tomadas
-- **Migraciones:** se mantienen los scripts SQL manuales, sin Flyway (T-13).
-- **Base no relacional:** se descarta MongoDB (T-08) para terminar antes; todo queda en PostgreSQL.
-- **`POST /reservas` directo:** se elimina, y queda solo el flujo con pago (T-24).
-
-## Decisiones abiertas
-- Ninguna por ahora.
+- **Migraciones:** scripts SQL manuales, sin Flyway.
+- **Base no relacional:** descartada.
+- **`POST /reservas` directo:** eliminado.
