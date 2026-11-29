@@ -150,6 +150,8 @@ function Admin() {
       });
       setModalSede(false);
       setFormSede(FORM_SEDE_RESET);
+      // La sede nueva aparece en la lista sin tener que recargar la página.
+      apiFetch("/sedes/admin/todas").then(setSedes).catch(console.error);
     } catch (err) {
       setFormSede(f => ({ ...f, error: err.message }));
     }
@@ -253,6 +255,12 @@ function Admin() {
         })
       });
       setModalCancha(false);
+      // La cancha nueva aparece en la lista (de su sede) sin tener que recargar la página.
+      const sedeDeLaCancha = String(formCancha.sedeId);
+      if (seccion === "canchas") {
+        setSedeCanchasId(sedeDeLaCancha);
+        cargarCanchas(sedeDeLaCancha);
+      }
       setFormCancha({ sedeId: "", nombre: "", tipo: "5", precioBase: "", horaApertura: "08:00", horaCierre: "22:00", duracionTurnoMin: "60", diasSemana: "1,2,3,4,5,6,7", error: "" });
     } catch (err) {
       setFormCancha(f => ({ ...f, error: err.message }));
