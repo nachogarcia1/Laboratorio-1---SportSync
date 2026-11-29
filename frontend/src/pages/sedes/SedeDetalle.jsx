@@ -284,9 +284,16 @@ function SedeDetalle() {
               <h1 className="sede-detalle__title">
                 Canchas <span className="sede-detalle__verde">Disponibles</span> en {sede.nombre}
               </h1>
-              <button className="sede-detalle__cambiar-btn" onClick={() => navigate("/sedes")}>
-                🏟 Cambiar zona ›
-              </button>
+              <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+                {usuario?.rol === "SOCIO" && (
+                  <button className="sede-detalle__cambiar-btn" onClick={() => navigate(`/sedes/${id}/evento`)}>
+                    🎉 Reservar para un evento
+                  </button>
+                )}
+                <button className="sede-detalle__cambiar-btn" onClick={() => navigate("/sedes")}>
+                  🏟 Cambiar zona ›
+                </button>
+              </div>
             </div>
 
             <div className="sede-detalle__filters">

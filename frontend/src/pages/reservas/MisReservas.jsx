@@ -70,8 +70,10 @@ function MisReservas() {
         method: "PUT",
         body: JSON.stringify({ usuarioId: usuario.id })
       });
+      // Cancelar una reserva de un evento cancela todo el evento.
+      const grupo = reservas.find(r => r.id === reservaId)?.grupoEvento;
       setReservas(prev =>
-        prev.map(r => r.id === reservaId ? { ...r, estado: "CANCELADA" } : r)
+        prev.map(r => (r.id === reservaId || (grupo && r.grupoEvento === grupo)) ? { ...r, estado: "CANCELADA" } : r)
       );
     } catch (e) {
       setCancelError(e.message);
@@ -142,6 +144,7 @@ function MisReservas() {
                   <div className="reserva-card__img"></div>
                   <div className="reserva-card__info">
                     <h3 className="reserva-card__nombre">
+                      {reserva.grupoEvento && <span title="Reserva de un evento de socios">🎉 </span>}
                       {getNombreCancha(reserva)} - {getNombreSede(reserva)}
                     </h3>
                     <p className="reserva-card__fecha">📅 {formatFecha(reserva.fecha)}</p>
@@ -280,7 +283,13 @@ function MisReservas() {
           <div className="modal-box" onClick={e => e.stopPropagation()}>
             <h2 className="modal-title">Cancelar Reserva</h2>
             <div className="modal-info">
-              <p>¿Estás seguro que querés cancelar esta reserva?</p>
+              {(() => {
+                const r = reservas.find(x => x.id === modalCancelarReserva);
+                const del = r?.grupoEvento ? reservas.filter(x => x.grupoEvento === r.grupoEvento && x.estado === "ACTIVA") : [];
+                return del.length > 1
+                  ? <p>Esta reserva es parte de un evento: se cancelarán <strong>las {del.length} canchas del evento</strong>. ¿Seguro que querés continuar?</p>
+                  : <p>¿Estás seguro que querés cancelar esta reserva?</p>;
+              })()}
             </div>
             <div className="modal-actions">
               <button className="modal-btn modal-btn--cancel" onClick={() => setModalCancelarReserva(null)}>

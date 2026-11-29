@@ -9,6 +9,7 @@ import Admin from "./pages/admin/Admin";
 import AdminRoute from "./routes/AdminRoute";
 import Sedes from "./pages/sedes/Sedes";
 import SedeDetalle from "./pages/sedes/SedeDetalle";
+import ReservaEvento from "./pages/evento/ReservaEvento";
 import MisReservas from "./pages/reservas/MisReservas";
 import CalificarExperiencia from "./pages/calificar/CalificarExperiencia";
 import MisCalificaciones from "./pages/calificaciones/MisCalificaciones";
@@ -87,6 +88,12 @@ function App() {
         <Route path="/sedes/:id" element={
           <ProtectedRoute>
             <SedeDetalle />
+          </ProtectedRoute>
+        } />
+
+        <Route path="/sedes/:id/evento" element={
+          <ProtectedRoute>
+            <ReservaEvento />
           </ProtectedRoute>
         } />
 
