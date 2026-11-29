@@ -101,6 +101,22 @@ public interface ReservaRepository extends JpaRepository<Reserva, Long> {
 
     long countByUsuarioIdAndEstado(Long usuarioId, EstadoReserva estado);
 
+    /**
+     * Reservas que cuentan contra el límite del usuario (T-29): solo las ACTIVAS cuyo turno todavía no terminó.
+     * Las canceladas, las rechazadas, las pendientes de pago y las que ya pasaron no cuentan. Una hora de fin
+     * menor o igual a la de inicio significa que el turno termina a medianoche (del día siguiente).
+     */
+    @Query("""
+    SELECT COUNT(r) FROM Reserva r
+    WHERE r.usuario.id = :usuarioId
+    AND r.estado = com.sportsync.backend.model.admin.EstadoReserva.ACTIVA
+    AND (r.fecha > :hoy
+         OR (r.fecha = :hoy AND (r.horaFin > :ahora OR r.horaFin <= r.horaInicio)))
+""")
+    long contarVigentesDelUsuario(@Param("usuarioId") Long usuarioId,
+                                  @Param("hoy") LocalDate hoy,
+                                  @Param("ahora") java.time.LocalTime ahora);
+
     List<Reserva> findByFechaAndEstado(LocalDate fecha, EstadoReserva estado);
 
     @Query("SELECT DISTINCT r.cancha.sede.id FROM Reserva r WHERE r.usuario.id = :usuarioId AND r.estado <> com.sportsync.backend.model.admin.EstadoReserva.CANCELADA")
