@@ -148,12 +148,15 @@ public class ReservaService {
             );
         }
 
-        // Validar máximo de reservas activas
+        // Validar máximo de reservas vigentes: solo cuentan las ACTIVAS cuyo turno todavía no terminó
+        // (las canceladas, vencidas, pendientes de pago y pasadas no ocupan cupo).
         int maxReservas = esSocio ? MAX_RESERVAS_SOCIO : MAX_RESERVAS_NO_SOCIO;
-        long reservasActivas = reservaRepo.countByUsuarioIdAndEstado(req.getUsuarioId(), EstadoReserva.ACTIVA);
-        if (reservasActivas >= maxReservas) {
+        long reservasVigentes = reservaRepo.contarVigentesDelUsuario(
+                req.getUsuarioId(), ahora.toLocalDate(), ahora.toLocalTime());
+        if (reservasVigentes >= maxReservas) {
             throw new IllegalStateException(
-                    "Alcanzaste el límite de " + maxReservas + " reservas activas." +
+                    "Alcanzaste el límite de " + maxReservas + " reservas vigentes (tenés " + reservasVigentes
+                            + "). Las reservas canceladas, vencidas o pasadas no cuentan." +
                             (!esSocio ? " Los socios pueden tener hasta " + MAX_RESERVAS_SOCIO + "." : "")
             );
         }
