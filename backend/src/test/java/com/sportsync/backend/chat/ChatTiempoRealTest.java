@@ -74,13 +74,19 @@ class ChatTiempoRealTest {
         return usuarioRepo.save(u);
     }
 
-    private StompSession conectar() throws Exception {
+    private StompSession conectar(Usuario como) throws Exception {
+        StompHeaders conexion = new StompHeaders();
+        conexion.add("Authorization", "Bearer " + jwtUtil.generarToken(como.getEmail(), como.getRol().name()));
+        return conectar(conexion);
+    }
+
+    private StompSession conectar(StompHeaders conexion) throws Exception {
         WebSocketStompClient client = new WebSocketStompClient(new StandardWebSocketClient());
         client.setMessageConverter(new StringMessageConverter() {
             @Override protected boolean supportsMimeType(org.springframework.messaging.MessageHeaders h) { return true; }
         });
         return client.connectAsync("ws://localhost:" + puerto + "/ws", new WebSocketHttpHeaders(),
-                new StompSessionHandlerAdapter() {}).get(10, TimeUnit.SECONDS);
+                conexion, new StompSessionHandlerAdapter() {}).get(10, TimeUnit.SECONDS);
     }
 
     /** Envía JSON como lo hace el frontend (content-type application/json). */
@@ -108,8 +114,8 @@ class ChatTiempoRealTest {
 
     @Test
     void el_mensaje_del_usuario_le_llega_al_admin_y_la_respuesta_del_admin_al_usuario() throws Exception {
-        StompSession sUsuario = conectar();
-        StompSession sAdmin = conectar();
+        StompSession sUsuario = conectar(cliente);
+        StompSession sAdmin = conectar(admin);
         BlockingQueue<String> alUsuario = suscribir(sUsuario, "/topic/chat/usuario/" + cliente.getId());
         BlockingQueue<String> alAdmin = suscribir(sAdmin, "/topic/chat/admin");
         Thread.sleep(500);   // dar tiempo a que las suscripciones queden registradas
@@ -134,7 +140,7 @@ class ChatTiempoRealTest {
 
     @Test
     void el_historial_y_las_conversaciones_responden_ok_para_el_admin() throws Exception {
-        StompSession s = conectar();
+        StompSession s = conectar(cliente);
         enviar(s, "/app/chat/enviar", "{\"usuarioId\":" + cliente.getId() + ",\"contenido\":\"consulta\"}");
         Thread.sleep(1000);
         s.disconnect();
@@ -153,5 +159,65 @@ class ChatTiempoRealTest {
     @Test
     void un_usuario_comun_no_puede_listar_las_conversaciones() throws Exception {
         assertEquals(403, get(cliente, "/chat/conversaciones").statusCode());
+    }
+
+    // ── T-06: el WebSocket exige autenticación ───────────────────────────────
+
+    private static boolean seCerroLaSesion(StompSession s) throws InterruptedException {
+        for (int i = 0; i < 50; i++) {
+            if (!s.isConnected()) return true;
+            Thread.sleep(100);
+        }
+        return false;
+    }
+
+    @Test
+    void conectar_sin_token_se_rechaza() {
+        assertThrows(Exception.class, () -> conectar(new StompHeaders()));
+    }
+
+    @Test
+    void conectar_con_token_invalido_se_rechaza() {
+        StompHeaders h = new StompHeaders();
+        h.add("Authorization", "Bearer esto.no.es.un.jwt");
+        assertThrows(Exception.class, () -> conectar(h));
+    }
+
+    @Test
+    void un_usuario_no_puede_suscribirse_al_topic_de_otro_usuario() throws Exception {
+        Usuario otro = nuevo("otro@prueba.com", "30000003", Rol.NO_SOCIO);
+        StompSession s = conectar(cliente);
+        suscribir(s, "/topic/chat/usuario/" + otro.getId());
+        assertTrue(seCerroLaSesion(s), "la suscripción al topic de otro usuario debía rechazarse");
+    }
+
+    @Test
+    void un_usuario_comun_no_puede_suscribirse_al_topic_del_admin() throws Exception {
+        StompSession s = conectar(cliente);
+        suscribir(s, "/topic/chat/admin");
+        assertTrue(seCerroLaSesion(s), "la suscripción a /topic/chat/admin debía rechazarse");
+    }
+
+    @Test
+    void un_usuario_comun_no_puede_responder_como_admin() throws Exception {
+        StompSession sCliente = conectar(cliente);
+        enviar(sCliente, "/app/chat/responder", "{\"usuarioId\":" + cliente.getId() + ",\"contenido\":\"me hago pasar por admin\"}");
+        assertTrue(seCerroLaSesion(sCliente), "responder como usuario común debía rechazarse");
+    }
+
+    @Test
+    void el_autor_del_mensaje_sale_del_token_y_no_del_cuerpo() throws Exception {
+        Usuario victima = nuevo("victima@prueba.com", "30000004", Rol.NO_SOCIO);
+        Usuario atacante = nuevo("atacante@prueba.com", "30000005", Rol.NO_SOCIO);
+        StompSession s = conectar(atacante);
+        // el atacante dice ser la víctima en el cuerpo
+        enviar(s, "/app/chat/enviar", "{\"usuarioId\":" + victima.getId() + ",\"contenido\":\"suplantado\"}");
+        Thread.sleep(1000);
+        s.disconnect();
+
+        assertEquals(0, JSON.readTree(get(admin, "/chat/historial/" + victima.getId()).body()).size(),
+                "el mensaje no debe quedar en la conversación de la víctima");
+        assertEquals(1, JSON.readTree(get(admin, "/chat/historial/" + atacante.getId()).body()).size(),
+                "el mensaje debe quedar en la conversación del autor real");
     }
 }
