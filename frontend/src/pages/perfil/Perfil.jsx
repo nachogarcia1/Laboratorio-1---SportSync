@@ -36,6 +36,7 @@ function Perfil() {
   const [procesandoSocio, setProcesandoSocio] = useState(false);
   const [preferencias,   setPreferencias]   = useState({ recibirRecordatorios: true, recibirPromociones: true });
   const [guardandoPref,  setGuardandoPref]  = useState(false);
+  const [errorPref,      setErrorPref]      = useState("");
 
   useEffect(() => {
     if (!usuario) return;
@@ -202,13 +203,20 @@ function Perfil() {
     const nuevas = { ...preferencias, [campo]: valor };
     setPreferencias(nuevas);
     setGuardandoPref(true);
+    setErrorPref("");
     try {
-      await apiFetch(`/usuarios/${usuario.id}/preferencias`, {
+      const guardadas = await apiFetch(`/usuarios/${usuario.id}/preferencias`, {
         method: "PUT",
         body: JSON.stringify(nuevas)
       });
-    } catch {
+      // Se muestra lo que el servidor confirmó, no lo que el navegador supone.
+      setPreferencias({
+        recibirRecordatorios: guardadas.recibirRecordatorios ?? nuevas.recibirRecordatorios,
+        recibirPromociones:   guardadas.recibirPromociones   ?? nuevas.recibirPromociones
+      });
+    } catch (e) {
       setPreferencias(anteriores);
+      setErrorPref(e.message || "No se pudo guardar la preferencia. Probá de nuevo.");
     } finally {
       setGuardandoPref(false);
     }
@@ -345,6 +353,7 @@ function Perfil() {
                   </div>
                 ))}
               </div>
+              {errorPref && <p className="form__error" role="alert">{errorPref}</p>}
             </section>
           </div>
         </div>
