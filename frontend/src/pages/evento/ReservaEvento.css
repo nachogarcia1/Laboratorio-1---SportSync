@@ -1,0 +1,30 @@
+.evento-page { min-height: 100vh; display: flex; flex-direction: column; }
+.evento-main { flex: 1; width: 100%; max-width: 900px; margin: 0 auto; padding: 24px 20px 48px; }
+.evento-volver { background: none; border: none; color: #2f66e8; cursor: pointer; font-size: 14px; padding: 0 0 8px; }
+.evento-titulo { font-size: 24px; font-weight: 800; color: #18263d; margin: 0 0 6px; }
+.evento-sub { color: #4c5562; font-size: 14px; line-height: 1.5; margin: 0 0 20px; }
+.evento-aviso { color: #4c5562; margin: 12px 0 20px; }
+.evento-card { background: #fff; border: 1px solid #e3e6ea; border-radius: 12px; padding: 18px 20px; margin-bottom: 16px; }
+.evento-fila { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-end; }
+.evento-fila label, .evento-pago label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #4c5562; }
+.evento-fila input[type="date"], .evento-fila select, .evento-pago select { padding: 8px 10px; border: 1px solid #cfd5dc; border-radius: 8px; font-size: 14px; }
+.evento-check { flex-direction: row !important; align-items: center; gap: 8px !important; }
+.evento-check--off { opacity: 0.55; }
+.evento-btn { background: #162338; color: #fff; border: none; border-radius: 8px; padding: 10px 16px; font-weight: 700; cursor: pointer; }
+.evento-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.evento-btn--primario { background: #28a745; }
+.evento-error { background: #fdecec; color: #b42318; border-radius: 8px; padding: 10px 14px; font-size: 14px; margin: 0 0 16px; }
+.evento-cabecera { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.evento-cabecera h2 { font-size: 17px; margin: 0; color: #18263d; }
+.evento-link { background: none; border: none; color: #2f66e8; cursor: pointer; font-weight: 600; }
+.evento-lista { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.evento-lista li { border: 1px solid #e3e6ea; border-radius: 8px; padding: 10px 12px; }
+.evento-lista label { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.evento-nombre { flex: 1; font-weight: 600; color: #18263d; }
+.evento-estado { color: #28a745; font-weight: 700; }
+.evento-item--ocupada { background: #f3f4f6; }
+.evento-item--ocupada label { cursor: not-allowed; }
+.evento-item--ocupada .evento-estado { color: #ea2f2f; }
+.evento-pago { margin-top: 16px; padding-top: 16px; border-top: 1px solid #e3e6ea; display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; justify-content: space-between; }
+.evento-total { color: #4c5562; }
+.evento-total strong { color: #18263d; font-size: 18px; }

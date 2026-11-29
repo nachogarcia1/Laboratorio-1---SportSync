@@ -120,17 +120,34 @@ public class PagoService {
                     "Mercado Pago no está configurado (falta MP_ACCESS_TOKEN). Pagá con tarjeta.");
         }
 
+        Preference preference = crearPreferenciaMp("Reserva de cancha — SportSync",
+                reserva.getPrecioTotal(), String.valueOf(pago.getId()), reserva.getId());
+        pago.setPreferenciaId(preference.getId());
+        pagoRepo.save(pago);
+        return new IniciarResult(reserva.getId(), pago.getId(), urlDeCheckout(preference), preference.getId());
+    }
+
+    /** Prefijo del external_reference de un pago de evento: "G-" + grupo (en las reservas comunes es el id del Pago). */
+    static final String PREFIJO_EVENTO = "G-";
+
+    private String urlDeCheckout(Preference preference) {
+        return mpSandbox && preference.getSandboxInitPoint() != null
+                ? preference.getSandboxInitPoint() : preference.getInitPoint();
+    }
+
+    /** Crea la preferencia de Checkout Pro. {@code reservaIdRetorno}: reserva a la que vuelve el usuario tras pagar. */
+    private Preference crearPreferenciaMp(String titulo, double monto, String externalReference, Long reservaIdRetorno) {
         try {
             MercadoPagoConfig.setAccessToken(accessToken);
 
             PreferenceItemRequest item = PreferenceItemRequest.builder()
-                    .title("Reserva de cancha — SportSync")
+                    .title(titulo)
                     .quantity(1)
-                    .unitPrice(montoParaMp(reserva.getPrecioTotal()))
+                    .unitPrice(montoParaMp(monto))
                     .currencyId("ARS")
                     .build();
 
-            String retorno = frontendUrl + "/pago/resultado?reserva=" + reserva.getId();
+            String retorno = frontendUrl + "/pago/resultado?reserva=" + reservaIdRetorno;
             PreferenceBackUrlsRequest backUrls = PreferenceBackUrlsRequest.builder()
                     .success(retorno).failure(retorno).pending(retorno)
                     .build();
@@ -138,7 +155,7 @@ public class PagoService {
             PreferenceRequest.PreferenceRequestBuilder builder = PreferenceRequest.builder()
                     .items(List.of(item))
                     .backUrls(backUrls)
-                    .externalReference(String.valueOf(pago.getId()))
+                    .externalReference(externalReference)
                     // La preferencia deja de aceptar pagos cuando vence la reserva pendiente.
                     .expires(true)
                     .expirationDateTo(java.time.OffsetDateTime.now().plusMinutes(ttlPendienteMinutos));
@@ -151,13 +168,7 @@ public class PagoService {
                 builder.notificationUrl(webhookUrl);
             }
 
-            Preference preference = new PreferenceClient().create(builder.build());
-            pago.setPreferenciaId(preference.getId());
-            pagoRepo.save(pago);
-
-            String checkoutUrl = mpSandbox && preference.getSandboxInitPoint() != null
-                    ? preference.getSandboxInitPoint() : preference.getInitPoint();
-            return new IniciarResult(reserva.getId(), pago.getId(), checkoutUrl, preference.getId());
+            return new PreferenceClient().create(builder.build());
         } catch (com.mercadopago.exceptions.MPApiException e) {
             // MP devuelve el detalle real en el cuerpo de la respuesta (no en getMessage)
             String detalle = e.getApiResponse() != null ? e.getApiResponse().getContent() : e.getMessage();
@@ -165,6 +176,112 @@ public class PagoService {
         } catch (Exception e) {
             throw new IllegalStateException("No se pudo iniciar el pago con Mercado Pago: " + e.getMessage(), e);
         }
+    }
+
+    // ── T-35: pago de un evento de socios (varias reservas, un solo cobro) ────
+
+    public record IniciarEventoResult(String grupo, Long reservaId, java.util.List<Long> reservaIds,
+                                      double total, String initPoint, String preferenciaId) {}
+
+    /**
+     * Crea las reservas del evento (PENDIENTE_PAGO, todo o nada) con un Pago por reserva y prepara UN solo cobro
+     * por el total. {@code reservaId} del resultado es la de la primera cancha: con ese id se paga y se confirma
+     * el evento completo (tarjeta, simulación o Mercado Pago).
+     */
+    @Transactional
+    public IniciarEventoResult iniciarPagoEvento(com.sportsync.backend.dto.CrearEventoRequest req) {
+        MetodoPago metodo = req.getMetodo() == null ? MetodoPago.MERCADO_PAGO : req.getMetodo();
+        List<Reserva> reservas = reservaService.crearEvento(req);
+
+        java.util.List<Pago> pagos = new java.util.ArrayList<>();
+        double total = 0;
+        for (Reserva r : reservas) {
+            Pago p = new Pago();
+            p.setReserva(r);
+            p.setMonto(r.getPrecioTotal());
+            p.setMetodo(metodo);
+            p.setEstado(EstadoPago.PENDIENTE);
+            pagos.add(pagoRepo.save(p));
+            total += r.getPrecioTotal();
+        }
+        Reserva principal = reservas.get(0);
+        String grupo = principal.getGrupoEvento();
+
+        String url;
+        String preferenciaId;
+        if (metodo == MetodoPago.TARJETA_CREDITO || metodo == MetodoPago.TARJETA_DEBITO) {
+            preferenciaId = "TARJETA";
+            url = frontendUrl + "/pago/tarjeta?reserva=" + principal.getId();
+        } else if (usarSimulacion()) {
+            preferenciaId = "SIMULADO";
+            url = frontendUrl + "/pago/simular?reserva=" + principal.getId();
+        } else {
+            if (!mpConfigurado()) {
+                throw new IllegalStateException(
+                        "Mercado Pago no está configurado (falta MP_ACCESS_TOKEN). Pagá con tarjeta.");
+            }
+            Preference preference = crearPreferenciaMp(
+                    "Evento de socios — SportSync (" + reservas.size() + " canchas)",
+                    total, PREFIJO_EVENTO + grupo, principal.getId());
+            preferenciaId = preference.getId();
+            url = urlDeCheckout(preference);
+        }
+        for (Pago p : pagos) {
+            p.setPreferenciaId(preferenciaId);
+            pagoRepo.save(p);
+        }
+        return new IniciarEventoResult(grupo, principal.getId(),
+                reservas.stream().map(Reserva::getId).toList(), montoParaMp(total).doubleValue(), url, preferenciaId);
+    }
+
+    private static boolean esDeEvento(Pago pago) {
+        return pago.getReserva() != null && pago.getReserva().getGrupoEvento() != null;
+    }
+
+    /** Total del evento tal como se le informa a la pasarela (suma de los pagos, con 2 decimales). */
+    private static BigDecimal totalDelGrupo(List<Pago> pagos) {
+        return montoParaMp(pagos.stream().mapToDouble(Pago::getMonto).sum());
+    }
+
+    /**
+     * Aplica el resultado de UN pago a todas las reservas del evento: aprobado confirma el evento completo
+     * (o lo marca para reembolso si ya no se puede), rechazado/cancelado/vencido lo cancela completo.
+     */
+    private void aplicarResultadoGrupo(List<Pago> pagos, EstadoPago nuevo, String proveedorId) {
+        for (Pago p : pagos) {
+            p.setProveedorId(proveedorId);
+            p.setEstado(nuevo);
+            pagoRepo.save(p);
+        }
+        List<Reserva> reservas = pagos.stream().map(Pago::getReserva).toList();
+        if (nuevo == EstadoPago.APROBADO) {
+            if (!reservaService.confirmarGrupo(reservas)) {
+                for (Pago p : pagos) {
+                    p.setEstado(EstadoPago.REEMBOLSADO);
+                    pagoRepo.save(p);
+                }
+                System.err.println("Evento " + reservas.get(0).getGrupoEvento() + ": pago aprobado pero el evento ya no "
+                        + "se puede confirmar (otra persona tomó una cancha): REEMBOLSAR manualmente en el proveedor.");
+            }
+        } else if (nuevo == EstadoPago.RECHAZADO || nuevo == EstadoPago.CANCELADO || nuevo == EstadoPago.VENCIDO) {
+            reservaService.cancelarGrupoPorPago(reservas);
+        }
+    }
+
+    private void procesarNotificacionEvento(Payment payment, String grupo) {
+        List<Pago> pagos = pagoRepo.findByGrupoEvento(grupo);
+        if (pagos.isEmpty()) return;
+        EstadoPago nuevo = mapearEstado(payment.getStatus());
+        if (!transicionPermitida(pagos.get(0).getEstado(), nuevo)) return;   // repetida o atrasada
+
+        BigDecimal esperado = totalDelGrupo(pagos);
+        if (nuevo == EstadoPago.APROBADO && payment.getTransactionAmount() != null
+                && payment.getTransactionAmount().subtract(esperado).abs().compareTo(new BigDecimal("0.01")) > 0) {
+            System.err.println("Evento " + grupo + ": MP aprobó " + payment.getTransactionAmount()
+                    + " pero se esperaban " + esperado + ". No se confirma el evento.");
+            return;
+        }
+        aplicarResultadoGrupo(pagos, nuevo, String.valueOf(payment.getId()));
     }
 
     /**
@@ -179,8 +296,12 @@ public class PagoService {
         try {
             MercadoPagoConfig.setAccessToken(accessToken);
             Payment payment = new PaymentClient().get(Long.parseLong(dataId));
-            String externalRef = payment.getExternalReference(); // = id del Pago
+            String externalRef = payment.getExternalReference(); // = id del Pago, o "G-<grupo>" en un evento
             if (externalRef == null) return;
+            if (externalRef.startsWith(PREFIJO_EVENTO)) {
+                procesarNotificacionEvento(payment, externalRef.substring(PREFIJO_EVENTO.length()));
+                return;
+            }
 
             Pago pago = pagoRepo.findById(Long.parseLong(externalRef)).orElse(null);
             if (pago == null) return;
@@ -273,6 +394,12 @@ public class PagoService {
         Pago pago = pagoRepo.findByReservaId(reservaId)
                 .orElseThrow(() -> new IllegalStateException("No hay pago para esa reserva."));
 
+        if (esDeEvento(pago)) {   // evento: el resultado vale para todas sus canchas
+            aplicarResultadoGrupo(pagoRepo.findByGrupoEvento(pago.getReserva().getGrupoEvento()), resultado,
+                    "SIM-" + System.currentTimeMillis());
+            return pagoRepo.findByReservaId(reservaId).orElseThrow();
+        }
+
         pago.setProveedorId("SIM-" + System.currentTimeMillis());
         pago.setEstado(resultado);
         pagoRepo.save(pago);
@@ -296,6 +423,9 @@ public class PagoService {
             Long reservaId, com.sportsync.backend.dto.DatosTarjeta tarjeta) {
         Pago pago = pagoRepo.findByReservaId(reservaId)
                 .orElseThrow(() -> new IllegalStateException("No hay pago para esa reserva."));
+        if (esDeEvento(pago)) {
+            return procesarPagoTarjetaEvento(pago, tarjeta);
+        }
         // Si la reserva venció y el turno ya es de otra persona, se corta antes de cobrar.
         reservaService.verificarQueSePuedePagar(pago.getReserva());
 
@@ -310,6 +440,25 @@ public class PagoService {
             pago.setEstado(EstadoPago.APROBADO);
             pagoRepo.save(pago);
             confirmarOMarcarReembolso(pago);
+        }
+        return resultado;
+    }
+
+    /** Un solo cobro por el total del evento; si se aprueba, se confirman todas sus canchas. */
+    private com.sportsync.backend.dto.ResultadoPago procesarPagoTarjetaEvento(
+            Pago pago, com.sportsync.backend.dto.DatosTarjeta tarjeta) {
+        List<Pago> pagos = pagoRepo.findByGrupoEvento(pago.getReserva().getGrupoEvento());
+        if (pagos.stream().anyMatch(p -> p.getEstado() == EstadoPago.APROBADO)) {
+            throw new IllegalStateException("El evento ya fue pagado.");
+        }
+        // Si alguna cancha venció y otra persona la tomó, se corta antes de cobrar.
+        pagos.forEach(p -> reservaService.verificarQueSePuedePagar(p.getReserva()));
+
+        com.sportsync.backend.dto.ResultadoPago resultado = pasarelaPago.cobrar(
+                new com.sportsync.backend.dto.SolicitudPago(
+                        totalDelGrupo(pagos), "Evento de socios SportSync (" + pagos.size() + " canchas)", tarjeta));
+        if (resultado.fueAprobado()) {
+            aplicarResultadoGrupo(pagos, EstadoPago.APROBADO, resultado.getTransaccionId());
         }
         return resultado;
     }

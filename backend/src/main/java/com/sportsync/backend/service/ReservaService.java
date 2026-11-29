@@ -1,6 +1,8 @@
 package com.sportsync.backend.service;
 
+import com.sportsync.backend.dto.CrearEventoRequest;
 import com.sportsync.backend.dto.CrearReservaRequest;
+import com.sportsync.backend.exception.EventoNoDisponibleException;
 import com.sportsync.backend.exception.TurnoNoDisponibleException;
 import com.sportsync.backend.exception.UsuarioNoEncontradoException;
 import com.sportsync.backend.model.admin.EstadoCancha;
@@ -92,6 +94,12 @@ public class ReservaService {
     }
 
     private Reserva crearReservaConEstado(CrearReservaRequest req, EstadoReserva estadoInicial, boolean recalcular) {
+        return crearReservaConEstado(req, estadoInicial, recalcular, null);
+    }
+
+    /** {@code grupoEvento} != null: la reserva es parte de un evento de socios (no cuenta contra el límite). */
+    private Reserva crearReservaConEstado(CrearReservaRequest req, EstadoReserva estadoInicial, boolean recalcular,
+                                          String grupoEvento) {
         if (req.getFecha() == null || req.getHoraInicio() == null || req.getHoraFin() == null) {
             throw new IllegalArgumentException("La fecha y los horarios de inicio y fin son obligatorios.");
         }
@@ -151,7 +159,7 @@ public class ReservaService {
         // Validar máximo de reservas vigentes: solo cuentan las ACTIVAS cuyo turno todavía no terminó
         // (las canceladas, vencidas, pendientes de pago y pasadas no ocupan cupo).
         int maxReservas = esSocio ? MAX_RESERVAS_SOCIO : MAX_RESERVAS_NO_SOCIO;
-        long reservasVigentes = reservaRepo.contarVigentesDelUsuario(
+        long reservasVigentes = grupoEvento != null ? 0 : reservaRepo.contarVigentesDelUsuario(
                 req.getUsuarioId(), ahora.toLocalDate(), ahora.toLocalTime());
         if (reservasVigentes >= maxReservas) {
             throw new IllegalStateException(
@@ -183,6 +191,7 @@ public class ReservaService {
         reserva.setEstado(estadoInicial);
         reserva.setPrecioBase(cancha.getPrecioBase());
         reserva.setDescuentoAplicado(descuento);
+        reserva.setGrupoEvento(grupoEvento);
 
         // Agregar equipamiento si hay (validando disponibilidad y stock)
         if (req.getEquipamiento() != null && !req.getEquipamiento().isEmpty()) {
@@ -241,6 +250,133 @@ public class ReservaService {
         }
 
         return guardada;
+    }
+
+    // ── T-35: reservas en bloque para socios (evento) ─────────────────────────
+
+    /**
+     * Canchas habilitadas de una sede con su disponibilidad y precio (de socio) para un día y horario.
+     * Sirve para que el socio elija las canchas del evento.
+     */
+    @Transactional
+    public List<Map<String, Object>> disponibilidadEvento(Long sedeId, LocalDate fecha, LocalTime inicio,
+                                                          LocalTime fin, boolean iluminacion) {
+        if (fecha == null || inicio == null || fin == null) {
+            throw new IllegalArgumentException("La fecha y los horarios de inicio y fin son obligatorios.");
+        }
+        expiracionService.expirarVencidas();
+        List<Map<String, Object>> resultado = new java.util.ArrayList<>();
+        for (Cancha c : canchaRepo.findBySedeIdAndEstado(sedeId, EstadoCancha.HABILITADA)) {
+            Map<String, Object> fila = new HashMap<>();
+            fila.put("canchaId", c.getId());
+            fila.put("nombre", c.getNombre());
+            fila.put("tipo", c.getTipo());
+            fila.put("libre", !reservaRepo.existeSolapamiento(c.getId(), fecha, inicio, fin));
+            fila.put("precio", precioDeSocio(c, fecha, inicio, iluminacion));
+            resultado.add(fila);
+        }
+        return resultado;
+    }
+
+    private double precioDeSocio(Cancha cancha, LocalDate fecha, LocalTime inicio, boolean iluminacion) {
+        double descuento = precioService.obtenerDescuento(cancha.getId(), inicio, fecha);
+        double precio = cancha.getPrecioBase() * (1 - descuento) * (1 - DESCUENTO_SOCIO);
+        if (iluminacion) precio += PRECIO_ILUMINACION * (1 - DESCUENTO_SOCIO);
+        return precio;
+    }
+
+    /**
+     * Crea las reservas (PENDIENTE_PAGO) de un evento de socios: una por cancha, todas del mismo día y horario.
+     * Es todo o nada: si alguna cancha no está libre no se crea ninguna y se informa cuáles están ocupadas.
+     * Las reservas del evento comparten {@code grupoEvento} y no cuentan contra el límite de reservas.
+     */
+    @Transactional
+    public List<Reserva> crearEvento(CrearEventoRequest req) {
+        Usuario usuario = usuarioRepo.findById(req.getUsuarioId())
+                .orElseThrow(() -> new UsuarioNoEncontradoException("Usuario no encontrado."));
+        if (usuario.getRol() != Rol.SOCIO) {
+            throw new IllegalStateException("Solo los socios pueden reservar varias canchas para un evento.");
+        }
+        if (req.getSedeId() == null || req.getCanchaIds() == null || req.getCanchaIds().isEmpty()) {
+            throw new IllegalArgumentException("Elegí al menos una cancha para el evento.");
+        }
+
+        // Canchas sin repetir, todas de la sede indicada y habilitadas.
+        List<Cancha> canchas = new java.util.ArrayList<>();
+        for (Long id : new java.util.LinkedHashSet<>(req.getCanchaIds())) {
+            Cancha c = canchaRepo.findById(id)
+                    .orElseThrow(() -> new UsuarioNoEncontradoException("Cancha no encontrada."));
+            if (!c.getSede().getId().equals(req.getSedeId())) {
+                throw new IllegalArgumentException("La cancha '" + c.getNombre() + "' no pertenece a esa sede.");
+            }
+            if (c.getEstado() != EstadoCancha.HABILITADA) {
+                throw new IllegalStateException("La cancha '" + c.getNombre() + "' está en mantenimiento.");
+            }
+            canchas.add(c);
+        }
+        if (req.getFecha() == null || req.getHoraInicio() == null || req.getHoraFin() == null) {
+            throw new IllegalArgumentException("La fecha y los horarios de inicio y fin son obligatorios.");
+        }
+
+        // Todo o nada: se revisan todas antes de crear alguna, para informar cuáles están ocupadas.
+        expiracionService.expirarVencidas();
+        List<Map<String, Object>> ocupadas = new java.util.ArrayList<>();
+        for (Cancha c : canchas) {
+            if (reservaRepo.existeSolapamiento(c.getId(), req.getFecha(), req.getHoraInicio(), req.getHoraFin())) {
+                ocupadas.add(Map.of("id", c.getId(), "nombre", c.getNombre()));
+            }
+        }
+        if (!ocupadas.isEmpty()) {
+            throw new EventoNoDisponibleException(
+                    "Hay canchas que ya no están libres en ese horario. No se reservó ninguna.", ocupadas);
+        }
+
+        String grupo = java.util.UUID.randomUUID().toString();
+        List<Reserva> creadas = new java.util.ArrayList<>();
+        for (Cancha c : canchas) {
+            CrearReservaRequest una = new CrearReservaRequest();
+            una.setUsuarioId(usuario.getId());
+            una.setCanchaId(c.getId());
+            una.setFecha(req.getFecha());
+            una.setHoraInicio(req.getHoraInicio());
+            una.setHoraFin(req.getHoraFin());
+            una.setIluminacion(req.isIluminacion());
+            // Si otro pedido gana una cancha justo ahora, el INSERT falla y se deshace todo el evento.
+            creadas.add(crearReservaConEstado(una, EstadoReserva.PENDIENTE_PAGO, false, grupo));
+        }
+        return creadas;
+    }
+
+    /** Las reservas del mismo evento que {@code reserva} (ella incluida), o solo ella si no es de un evento. */
+    public List<Reserva> reservasDelMismoEvento(Reserva reserva) {
+        if (reserva.getGrupoEvento() == null) return List.of(reserva);
+        return reservaRepo.findByGrupoEventoOrderByCanchaIdAsc(reserva.getGrupoEvento());
+    }
+
+    /**
+     * Confirma todas las reservas de un evento cuyo pago fue aprobado. Todo o nada: si alguna ya no se puede
+     * confirmar (venció y otra persona tomó esa cancha), no se confirma ninguna y las pendientes se cancelan.
+     *
+     * @return false si no se pudo confirmar el evento: hay que reembolsar el pago
+     */
+    @Transactional
+    public boolean confirmarGrupo(List<Reserva> reservas) {
+        boolean todasConfirmables = reservas.stream()
+                .allMatch(r -> r.getEstado() == EstadoReserva.ACTIVA || puedeConfirmarse(r));
+        if (!todasConfirmables) {
+            for (Reserva r : reservas) {
+                if (r.getEstado() == EstadoReserva.PENDIENTE_PAGO) cancelarPorPago(r);
+            }
+            return false;
+        }
+        for (Reserva r : reservas) confirmarReserva(r);
+        return true;
+    }
+
+    /** Cancela todas las reservas de un evento (pago rechazado, vencido o cancelado). */
+    @Transactional
+    public void cancelarGrupoPorPago(List<Reserva> reservas) {
+        for (Reserva r : reservas) cancelarPorPago(r);
     }
 
     static final String MENSAJE_TURNO_NO_DISPONIBLE =
@@ -341,8 +477,14 @@ public class ReservaService {
                     "No podés cancelar con menos de " + HORAS_MIN_CANCELACION + " horas de anticipación.");
         }
 
-        reserva.setEstado(EstadoReserva.CANCELADA);
-        return reservaRepo.save(reserva);
+        // Cancelar una reserva de un evento cancela el evento completo (todas sus canchas).
+        for (Reserva r : reservasDelMismoEvento(reserva)) {
+            if (r.getEstado() == EstadoReserva.ACTIVA || r.getEstado() == EstadoReserva.PENDIENTE_PAGO) {
+                r.setEstado(EstadoReserva.CANCELADA);
+                reservaRepo.save(r);
+            }
+        }
+        return reserva;
     }
 
     public Map<String, Object> calcularPrecioPreview(Long canchaId, LocalTime hora, Long usuarioId, LocalDate fecha) {

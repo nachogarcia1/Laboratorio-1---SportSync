@@ -77,6 +77,23 @@ public class ReservaController {
         }
     }
 
+    // GET /reservas/evento/disponibilidad?sedeId=1&fecha=2026-12-06&horaInicio=18:00&horaFin=19:00
+    // Canchas de la sede con su disponibilidad y su precio de socio, para armar un evento.
+    @GetMapping("/evento/disponibilidad")
+    @PreAuthorize("hasRole('SOCIO')")
+    public ResponseEntity<?> disponibilidadEvento(
+            @RequestParam Long sedeId,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fecha,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.TIME) LocalTime horaInicio,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.TIME) LocalTime horaFin,
+            @RequestParam(defaultValue = "false") boolean iluminacion) {
+        try {
+            return ResponseEntity.ok(service.disponibilidadEvento(sedeId, fecha, horaInicio, horaFin, iluminacion));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
     // GET /reservas/precio-preview?canchaId=1&hora=19:00
     @GetMapping("/precio-preview")
     public ResponseEntity<?> precioPreview(
