@@ -3,6 +3,7 @@ package com.sportsync.backend.controller;
 import com.sportsync.backend.dto.IniciarPagoRequest;
 import com.sportsync.backend.exception.TurnoNoDisponibleException;
 import com.sportsync.backend.model.reserva.Pago;
+import com.sportsync.backend.service.FirmaWebhookMercadoPago;
 import com.sportsync.backend.service.PagoService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -15,9 +16,12 @@ import java.util.Map;
 public class PagoController {
 
     private final PagoService service;
+    private final String webhookSecret;
 
-    public PagoController(PagoService service) {
+    public PagoController(PagoService service,
+                          @org.springframework.beans.factory.annotation.Value("${sportsync.mp.webhook-secret:}") String webhookSecret) {
         this.service = service;
+        this.webhookSecret = webhookSecret;
     }
 
     // POST /pagos/iniciar — crea reserva PENDIENTE_PAGO + pago + preferencia de MP
@@ -45,13 +49,21 @@ public class PagoController {
     // MP puede mandar ?type=payment&data.id=... o ?topic=payment&id=...
     @PostMapping("/webhook")
     public ResponseEntity<?> webhook(@RequestParam Map<String, String> params,
-                                     @RequestBody(required = false) Map<String, Object> body) {
+                                     @RequestBody(required = false) Map<String, Object> body,
+                                     @RequestHeader(value = "x-signature", required = false) String firma,
+                                     @RequestHeader(value = "x-request-id", required = false) String requestId) {
         String tipo  = params.getOrDefault("type", params.get("topic"));
         String dataId = params.get("data.id");
         if (dataId == null) dataId = params.get("id");
         if (dataId == null && body != null && body.get("data") instanceof Map<?, ?> data) {
             Object id = ((Map<?, ?>) data).get("id");
             if (id != null) dataId = String.valueOf(id);
+        }
+        // Si hay clave secreta configurada (MP_WEBHOOK_SECRET), se exige firma válida. Aun sin ella, el
+        // estado del pago nunca se toma de la notificación: procesarNotificacion lo consulta a la API de MP.
+        if (webhookSecret != null && !webhookSecret.isBlank()
+                && !FirmaWebhookMercadoPago.esValida(webhookSecret, firma, requestId, params.get("data.id"))) {
+            return ResponseEntity.status(401).body(Map.of("error", "Firma inválida"));
         }
         service.procesarNotificacion(tipo, dataId);
         return ResponseEntity.ok().build(); // MP espera 200 para no reintentar
