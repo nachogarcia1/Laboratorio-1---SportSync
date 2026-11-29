@@ -56,6 +56,10 @@ public class Reserva {
     @OneToMany(mappedBy = "reserva", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<ReservaEquipamiento> equipamiento;
 
+    /** Identifica el evento de socios al que pertenece (todas las reservas del evento lo comparten). NULL = reserva común. */
+    @Column(name = "grupo_evento", length = 36)
+    private String grupoEvento;
+
     public Reserva() {}
 
     public Long getId()                              { return id; }
@@ -68,9 +72,11 @@ public class Reserva {
     public double getPrecioTotal()                   { return precioTotal; }
     public boolean isIluminacion()                   { return iluminacion; }
     public List<ReservaEquipamiento> getEquipamiento() { return equipamiento; }
+    public String getGrupoEvento()                   { return grupoEvento; }
     public double getPrecioBase()                            { return precioBase; }
     public double getDescuentoAplicado()                     { return descuentoAplicado; }
 
+    public void setGrupoEvento(String grupoEvento)   { this.grupoEvento = grupoEvento; }
     public void setUsuario(Usuario usuario)          { this.usuario = usuario; }
     public void setCancha(Cancha cancha)             { this.cancha = cancha; }
     public void setFecha(LocalDate fecha)            { this.fecha = fecha; }

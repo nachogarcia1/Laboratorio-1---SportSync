@@ -28,6 +28,10 @@ public interface PagoRepository extends JpaRepository<Pago, Long> {
 
     Optional<Pago> findByProveedorId(String proveedorId);
 
+    /** Los pagos de todas las reservas de un evento de socios. */
+    @Query("SELECT p FROM Pago p WHERE p.reserva.grupoEvento = :grupo ORDER BY p.reserva.cancha.id")
+    java.util.List<Pago> findByGrupoEvento(@Param("grupo") String grupo);
+
     /** Pagos de varias reservas (batch, para el reporte sin N+1). */
     @org.springframework.data.jpa.repository.Query("SELECT p FROM Pago p WHERE p.reserva.id IN :reservaIds")
     java.util.List<Pago> findByReservaIdIn(

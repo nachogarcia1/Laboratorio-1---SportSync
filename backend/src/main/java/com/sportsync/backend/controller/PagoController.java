@@ -45,6 +45,24 @@ public class PagoController {
         }
     }
 
+    // POST /pagos/evento/iniciar — un socio reserva varias canchas de una sede para el mismo día y horario.
+    // Todo o nada: si alguna cancha no está libre responde 409 con las ocupadas y no crea ninguna reserva.
+    // Devuelve { grupo, reservaId, reservaIds, total, initPoint, preferenciaId }; con reservaId se paga todo el evento.
+    @PostMapping("/evento/iniciar")
+    @PreAuthorize("hasRole('SOCIO') and @authz.esUsuario(#req.usuarioId)")
+    public ResponseEntity<?> iniciarEvento(@RequestBody com.sportsync.backend.dto.CrearEventoRequest req) {
+        try {
+            return ResponseEntity.ok(service.iniciarPagoEvento(req));
+        } catch (com.sportsync.backend.exception.EventoNoDisponibleException e) {
+            return ResponseEntity.status(409).body(Map.of(
+                    "error", e.getMessage(), "canchasOcupadas", e.getCanchasOcupadas()));
+        } catch (TurnoNoDisponibleException e) {
+            return ResponseEntity.status(409).body(Map.of("error", e.getMessage()));
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
     // POST /pagos/webhook — notificación de Mercado Pago (público, sin auth).
     // MP puede mandar ?type=payment&data.id=... o ?topic=payment&id=...
     @PostMapping("/webhook")

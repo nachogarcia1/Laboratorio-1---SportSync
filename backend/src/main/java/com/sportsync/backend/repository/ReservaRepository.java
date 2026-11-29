@@ -101,8 +101,12 @@ public interface ReservaRepository extends JpaRepository<Reserva, Long> {
 
     long countByUsuarioIdAndEstado(Long usuarioId, EstadoReserva estado);
 
+    /** Todas las reservas de un evento de socios. */
+    List<Reserva> findByGrupoEventoOrderByCanchaIdAsc(String grupoEvento);
+
     /**
      * Reservas que cuentan contra el límite del usuario (T-29): solo las ACTIVAS cuyo turno todavía no terminó.
+     * Las de un evento de socios (T-35) no cuentan.
      * Las canceladas, las rechazadas, las pendientes de pago y las que ya pasaron no cuentan. Una hora de fin
      * menor o igual a la de inicio significa que el turno termina a medianoche (del día siguiente).
      */
@@ -110,6 +114,7 @@ public interface ReservaRepository extends JpaRepository<Reserva, Long> {
     SELECT COUNT(r) FROM Reserva r
     WHERE r.usuario.id = :usuarioId
     AND r.estado = com.sportsync.backend.model.admin.EstadoReserva.ACTIVA
+    AND r.grupoEvento IS NULL
     AND (r.fecha > :hoy
          OR (r.fecha = :hoy AND (r.horaFin > :ahora OR r.horaFin <= r.horaInicio)))
 """)
