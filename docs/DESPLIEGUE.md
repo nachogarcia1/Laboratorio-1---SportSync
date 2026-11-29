@@ -82,3 +82,15 @@ Queda en el puerto 8081 (nginx). `VITE_API_URL` se fija al construir la imagen.
 ## Limitación conocida
 
 El WebSocket acepta cualquier origen y no está autenticado (T-06). Hasta entonces, el chat no debe considerarse seguro.
+
+## CI y despliegue continuo
+
+- **CI** (`.github/workflows/ci.yml`): en cada PR y en cada push a `main` corre los tests del backend
+  (con un Postgres/PostGIS de servicio) y el build del frontend. El lint del frontend se ejecuta pero
+  no bloquea todavía (hay errores de ESLint previos).
+- **CD**: Render y Vercel redespliegan solos cuando se mergea a `main`. Cambiar una variable de entorno
+  **no** dispara un build en Vercel: hay que hacer Redeploy (las `VITE_*` se fijan al compilar). En Render
+  el redeploy es automático al guardar.
+- Para que un PR con tests rojos no se pueda mergear: GitHub → Settings → Branches → regla de `main` →
+  *Require status checks to pass* → elegir `Backend (tests)` y `Frontend (build)`.
+- Opcional: en Render → Settings → *Auto-Deploy* = **After CI Checks Pass**.
