@@ -79,9 +79,13 @@ VITE_API_URL=https://api.sportsync.com docker compose --profile prod up -d --bui
 
 Queda en el puerto 8081 (nginx). `VITE_API_URL` se fija al construir la imagen.
 
-## Limitación conocida
+## Seguridad del chat y del webhook de pagos
 
-El WebSocket acepta cualquier origen y no está autenticado (T-06). Hasta entonces, el chat no debe considerarse seguro.
+- El WebSocket (`/ws`) solo acepta los orígenes de `CORS_ORIGINS` y exige el JWT en el frame `CONNECT`.
+  Un usuario solo puede suscribirse a su propia conversación; `/topic/chat/admin` y responder son solo para ADMIN.
+- Webhook de Mercado Pago (`/pagos/webhook`): el estado del pago siempre se consulta a la API de MP, nunca se
+  toma de la notificación. Si definís `MP_WEBHOOK_SECRET` (panel de MP → Webhooks → clave secreta), además se
+  exige la firma `x-signature` y las notificaciones sin firma válida reciben 401.
 
 ## CI y despliegue continuo
 
