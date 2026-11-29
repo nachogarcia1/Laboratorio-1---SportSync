@@ -43,6 +43,14 @@ public class PagoService {
     @Value("${sportsync.frontend.url:http://localhost:5173}")
     private String frontendUrl;
 
+    /** Usa el checkout sandbox de Mercado Pago (sandbox_init_point) en vez del normal. Solo para pruebas. */
+    @Value("${sportsync.mp.sandbox:false}")
+    private boolean mpSandbox;
+
+    /** Minutos que la reserva bloquea el turno sin pagar; la preferencia de MP vence en el mismo plazo. */
+    @Value("${sportsync.reservas.pendiente-ttl-minutos:15}")
+    private int ttlPendienteMinutos;
+
     /** Modo simulación (dev): no llama a MP, usa un checkout local con resultado manual. */
     @Value("${sportsync.pagos.simulacion:false}")
     private boolean simulacionForzada;
@@ -118,7 +126,7 @@ public class PagoService {
             PreferenceItemRequest item = PreferenceItemRequest.builder()
                     .title("Reserva de cancha — SportSync")
                     .quantity(1)
-                    .unitPrice(BigDecimal.valueOf(reserva.getPrecioTotal()))
+                    .unitPrice(montoParaMp(reserva.getPrecioTotal()))
                     .currencyId("ARS")
                     .build();
 
@@ -130,7 +138,15 @@ public class PagoService {
             PreferenceRequest.PreferenceRequestBuilder builder = PreferenceRequest.builder()
                     .items(List.of(item))
                     .backUrls(backUrls)
-                    .externalReference(String.valueOf(pago.getId()));
+                    .externalReference(String.valueOf(pago.getId()))
+                    // La preferencia deja de aceptar pagos cuando vence la reserva pendiente.
+                    .expires(true)
+                    .expirationDateTo(java.time.OffsetDateTime.now().plusMinutes(ttlPendienteMinutos));
+            // Vuelta automática al sitio tras un pago aprobado. MP la rechaza con back_urls que no sean https
+            // (por ejemplo localhost), así que solo se pide con un frontend público.
+            if (frontendUrl.startsWith("https://")) {
+                builder.autoReturn("approved");
+            }
             if (webhookUrl != null && !webhookUrl.isBlank()) {
                 builder.notificationUrl(webhookUrl);
             }
@@ -139,8 +155,9 @@ public class PagoService {
             pago.setPreferenciaId(preference.getId());
             pagoRepo.save(pago);
 
-            return new IniciarResult(reserva.getId(), pago.getId(),
-                    preference.getInitPoint(), preference.getId());
+            String checkoutUrl = mpSandbox && preference.getSandboxInitPoint() != null
+                    ? preference.getSandboxInitPoint() : preference.getInitPoint();
+            return new IniciarResult(reserva.getId(), pago.getId(), checkoutUrl, preference.getId());
         } catch (com.mercadopago.exceptions.MPApiException e) {
             // MP devuelve el detalle real en el cuerpo de la respuesta (no en getMessage)
             String detalle = e.getApiResponse() != null ? e.getApiResponse().getContent() : e.getMessage();
@@ -168,8 +185,19 @@ public class PagoService {
             Pago pago = pagoRepo.findById(Long.parseLong(externalRef)).orElse(null);
             if (pago == null) return;
 
-            pago.setProveedorId(String.valueOf(payment.getId()));
             EstadoPago nuevo = mapearEstado(payment.getStatus());
+            if (!transicionPermitida(pago.getEstado(), nuevo)) return; // notificación repetida o atrasada
+
+            // Defensa extra: un pago aprobado por un monto menor al de la reserva no la confirma.
+            if (nuevo == EstadoPago.APROBADO && payment.getTransactionAmount() != null
+                    && payment.getTransactionAmount().subtract(montoParaMp(pago.getMonto())).abs()
+                            .compareTo(new BigDecimal("0.01")) > 0) {
+                System.err.println("Pago " + pago.getId() + ": MP aprobó " + payment.getTransactionAmount()
+                        + " pero se esperaban " + pago.getMonto() + ". No se confirma la reserva.");
+                return;
+            }
+
+            pago.setProveedorId(String.valueOf(payment.getId()));
             pago.setEstado(nuevo);
             pagoRepo.save(pago);
 
@@ -179,9 +207,34 @@ public class PagoService {
             } else if (nuevo == EstadoPago.RECHAZADO || nuevo == EstadoPago.CANCELADO || nuevo == EstadoPago.VENCIDO) {
                 reservaService.cancelarPorPago(pago.getReserva());
             }
-        } catch (Exception e) {
-            System.err.println("Error procesando webhook de Mercado Pago: " + e.getMessage());
+        } catch (com.mercadopago.exceptions.MPApiException e) {
+            // 404 = el id no existe (por ejemplo la notificación de prueba del panel): no hay nada que reintentar.
+            if (e.getStatusCode() == 404) return;
+            throw new IllegalStateException("Error consultando el pago a Mercado Pago: " + e.getMessage(), e);
+        } catch (com.mercadopago.exceptions.MPException e) {
+            throw new IllegalStateException("Error consultando el pago a Mercado Pago: " + e.getMessage(), e);
+        } catch (NumberFormatException e) {
+            // data.id o external_reference con formato inesperado: no es un pago nuestro.
         }
+    }
+
+    /** MP exige a lo sumo 2 decimales; el precio se calcula con double y puede traer ruido (p. ej. 8100.000000001). */
+    static BigDecimal montoParaMp(double monto) {
+        return BigDecimal.valueOf(monto).setScale(2, java.math.RoundingMode.HALF_UP);
+    }
+
+    /**
+     * Evita que una notificación repetida o atrasada deshaga un estado final. Una aprobación tardía sí
+     * puede revivir un pago rechazado, cancelado o vencido (el usuario puede reintentar en el mismo checkout).
+     */
+    static boolean transicionPermitida(EstadoPago actual, EstadoPago nuevo) {
+        if (actual == null || actual == EstadoPago.PENDIENTE) return true;
+        if (actual == nuevo) return false;
+        return switch (actual) {
+            case APROBADO -> nuevo == EstadoPago.REEMBOLSADO;
+            case REEMBOLSADO -> false;
+            default -> nuevo == EstadoPago.APROBADO; // RECHAZADO, CANCELADO, VENCIDO
+        };
     }
 
     /**

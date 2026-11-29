@@ -79,6 +79,20 @@ VITE_API_URL=https://api.sportsync.com docker compose --profile prod up -d --bui
 
 Queda en el puerto 8081 (nginx). `VITE_API_URL` se fija al construir la imagen.
 
+## Probar Mercado Pago de verdad (checkout real, credenciales de prueba)
+
+1. En https://www.mercadopago.com.ar/developers creá una aplicación y copiá el **Access Token de prueba** (`TEST-...`).
+   Creá también una cuenta de prueba **compradora** (usuarios de prueba) para pagar.
+2. En Render cargá `MP_ACCESS_TOKEN` y `MP_WEBHOOK_URL` = `https://<tu-backend>.onrender.com/pagos/webhook`.
+   Dejá `MP_WEBHOOK_SECRET` vacío en la primera prueba.
+3. En el panel de MP (Webhooks) registrá esa misma URL con el evento *Pagos*.
+4. En la app reservá un turno y elegí **Mercado Pago**. Pagá con la cuenta compradora de prueba o con una tarjeta de prueba.
+5. Esperado: volvés a `/pago/resultado`, la reserva queda `ACTIVA` y en el log de Render no hay errores de MP.
+6. Probá también un pago rechazado (tarjeta de prueba con el titular `OTHE`): la reserva debe quedar `CANCELADA`.
+7. Si todo anda, mirá en el log si las notificaciones llegan con `x-signature`; recién entonces cargá `MP_WEBHOOK_SECRET`.
+   Si las notificaciones no llevaran firma y la clave está cargada, el webhook las rechaza con 401 (la vuelta al
+   sitio sigue confirmando el pago por `/pagos/confirmar`).
+
 ## Seguridad del chat y del webhook de pagos
 
 - El WebSocket (`/ws`) solo acepta los orígenes de `CORS_ORIGINS` y exige el JWT en el frame `CONNECT`.
