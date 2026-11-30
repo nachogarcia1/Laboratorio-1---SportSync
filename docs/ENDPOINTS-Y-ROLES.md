@@ -43,6 +43,13 @@ Un anónimo que llega a un endpoint protegido recibe **403**; un usuario sin rol
 | GET | `/reservas/evento/disponibilidad` | canchas libres de una sede para armar un evento |
 | POST | `/pagos/evento/iniciar` | reserva varias canchas (todo o nada); el usuario debe ser el autenticado |
 
+## Membresía con Mercado Pago (T-36)
+
+| Método | Ruta | Nota |
+|---|---|---|
+| POST | `/pagos/membresia/iniciar?usuarioId=` | crea el pago PENDIENTE y devuelve el checkout; el usuario debe ser el autenticado |
+| POST | `/pagos/membresia/confirmar?pagoId=[&paymentId=]` | al volver del checkout; solo el dueño del pago. Si quedó aprobado devuelve el token nuevo (rol SOCIO) |
+
 ## Solo ADMIN
 
 | Método | Ruta |

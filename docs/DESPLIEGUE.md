@@ -93,6 +93,13 @@ Queda en el puerto 8081 (nginx). `VITE_API_URL` se fija al construir la imagen.
    Si las notificaciones no llevaran firma y la clave está cargada, el webhook las rechaza con 401 (la vuelta al
    sitio sigue confirmando el pago por `/pagos/confirmar`).
 
+### Membresía de socio con Mercado Pago
+
+En el perfil, *Hacerme Socio* → **Pagar con Mercado Pago** abre el checkout por la cuota (propiedad `sportsync.socio.cuota`, $5.000 por
+defecto). La membresía se activa solo con el pago aprobado, por la vuelta al sitio (`/pago/membresia`) o por el
+webhook, que es el mismo `/pagos/webhook` de las reservas (la referencia del pago empieza con `M-`).
+Esa vuelta funciona igual si no llega el webhook: busca el pago en Mercado Pago por su referencia.
+
 ## Seguridad del chat y del webhook de pagos
 
 - El WebSocket (`/ws`) solo acepta los orígenes de `CORS_ORIGINS` y exige el JWT en el frame `CONNECT`.
