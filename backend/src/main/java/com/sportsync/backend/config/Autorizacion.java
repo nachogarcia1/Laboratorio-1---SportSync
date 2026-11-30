@@ -2,6 +2,7 @@ package com.sportsync.backend.config;
 
 import com.sportsync.backend.dto.IniciarPagoRequest;
 import com.sportsync.backend.model.entidades.Usuario;
+import com.sportsync.backend.repository.PagoMembresiaRepository;
 import com.sportsync.backend.repository.ReservaRepository;
 import com.sportsync.backend.repository.UsuarioRepository;
 import org.springframework.security.core.Authentication;
@@ -20,9 +21,22 @@ public class Autorizacion {
     private final UsuarioRepository usuarioRepo;
     private final ReservaRepository reservaRepo;
 
-    public Autorizacion(UsuarioRepository usuarioRepo, ReservaRepository reservaRepo) {
+    private final PagoMembresiaRepository pagoMembresiaRepo;
+
+    public Autorizacion(UsuarioRepository usuarioRepo, ReservaRepository reservaRepo,
+                        PagoMembresiaRepository pagoMembresiaRepo) {
         this.usuarioRepo = usuarioRepo;
         this.reservaRepo = reservaRepo;
+        this.pagoMembresiaRepo = pagoMembresiaRepo;
+    }
+
+    /** El pago de membresía es del usuario autenticado. Si no existe, deniega. */
+    public boolean esDuenioDePagoMembresia(Long pagoId) {
+        Long actual = idActual();
+        if (pagoId == null || actual == null) return false;
+        return pagoMembresiaRepo.findById(pagoId)
+                .map(p -> actual.equals(p.getUsuarioId()))
+                .orElse(false);
     }
 
     /** Id del usuario autenticado, o null si no hay sesión válida. */

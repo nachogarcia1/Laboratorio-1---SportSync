@@ -17,11 +17,57 @@ public class PagoController {
 
     private final PagoService service;
     private final String webhookSecret;
+    private final com.sportsync.backend.service.UsuarioService usuarioService;
+    private final com.sportsync.backend.service.MembresiaService membresiaService;
+    private final com.sportsync.backend.config.JwtUtil jwtUtil;
 
     public PagoController(PagoService service,
-                          @org.springframework.beans.factory.annotation.Value("${sportsync.mp.webhook-secret:}") String webhookSecret) {
+                          @org.springframework.beans.factory.annotation.Value("${sportsync.mp.webhook-secret:}") String webhookSecret,
+                          com.sportsync.backend.service.UsuarioService usuarioService,
+                          com.sportsync.backend.service.MembresiaService membresiaService,
+                          com.sportsync.backend.config.JwtUtil jwtUtil) {
         this.service = service;
         this.webhookSecret = webhookSecret;
+        this.usuarioService = usuarioService;
+        this.membresiaService = membresiaService;
+        this.jwtUtil = jwtUtil;
+    }
+
+    // POST /pagos/membresia/iniciar?usuarioId=X — la persona quiere hacerse socio pagando con Mercado Pago.
+    // Crea el pago PENDIENTE y devuelve { pagoId, monto, initPoint, preferenciaId }; la membresía se activa al aprobarse.
+    @PostMapping("/membresia/iniciar")
+    @PreAuthorize("@authz.esUsuario(#usuarioId)")
+    public ResponseEntity<?> iniciarMembresia(@RequestParam Long usuarioId) {
+        try {
+            return ResponseEntity.ok(service.iniciarPagoMembresia(usuarioId));
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    // POST /pagos/membresia/confirmar?pagoId=X[&paymentId=Y] — al volver del checkout (o sin volver, buscando por
+    // referencia). Devuelve el estado del pago y, si ya es socio, el token nuevo (el JWT lleva el rol) y las fechas.
+    @PostMapping("/membresia/confirmar")
+    @PreAuthorize("@authz.esDuenioDePagoMembresia(#pagoId)")
+    public ResponseEntity<?> confirmarMembresia(@RequestParam Long pagoId,
+                                                @RequestParam(required = false) String paymentId) {
+        try {
+            var pago = service.confirmarPagoMembresia(pagoId, paymentId);
+            var usuario = usuarioService.obtenerPorId(pago.getUsuarioId());
+            Map<String, Object> r = new java.util.LinkedHashMap<>();
+            r.put("estado", pago.getEstado());
+            r.put("rol", usuario.getRol());
+            if (usuario.getRol() == com.sportsync.backend.model.entidades.Rol.SOCIO
+                    && pago.getEstado() == com.sportsync.backend.model.admin.EstadoPago.APROBADO) {
+                var m = membresiaService.estado(usuario.getId());
+                r.put("token", jwtUtil.generarToken(usuario.getEmail(), usuario.getRol().name()));
+                r.put("fechaInicioSocio", m.get("fechaInicio"));
+                r.put("fechaVencimientoSocio", m.get("fechaVencimiento"));
+            }
+            return ResponseEntity.ok(r);
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
     }
 
     // POST /pagos/iniciar — crea reserva PENDIENTE_PAGO + pago + preferencia de MP
