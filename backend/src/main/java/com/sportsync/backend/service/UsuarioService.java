@@ -159,18 +159,7 @@ public class UsuarioService {
             throw new IllegalStateException(resultado.getMensaje());
         }
 
-        membresiaRepo.findByUsuarioIdAndEstado(id, EstadoMembresia.ACTIVA)
-                .ifPresent(m -> { m.setEstado(EstadoMembresia.CANCELADA); membresiaRepo.save(m); });
-
-        usuario.setRol(Rol.SOCIO);
-        repo.save(usuario);
-
-        Membresia membresia = new Membresia();
-        membresia.setUsuario(usuario);
-        membresia.setFechaInicio(LocalDate.now());
-        membresia.setFechaVencimiento(LocalDate.now().plusYears(1));
-        membresia.setEstado(EstadoMembresia.ACTIVA);
-        return membresiaRepo.save(membresia);
+        return membresiaService.activar(usuario);
     }
 
     public Usuario cancelarSocio(Long id) {

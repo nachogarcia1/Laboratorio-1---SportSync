@@ -73,6 +73,26 @@ public class MembresiaService {
         });
     }
 
+    /**
+     * Convierte al usuario en socio por 12 meses (cancela la membresía ACTIVA anterior, si hay). La usan los dos
+     * caminos de pago: la tarjeta simulada y Mercado Pago.
+     */
+    @Transactional
+    public Membresia activar(Usuario usuario) {
+        membresiaRepo.findByUsuarioIdAndEstado(usuario.getId(), EstadoMembresia.ACTIVA)
+                .ifPresent(m -> { m.setEstado(EstadoMembresia.CANCELADA); membresiaRepo.save(m); });
+
+        usuario.setRol(Rol.SOCIO);
+        usuarioRepo.save(usuario);
+
+        Membresia membresia = new Membresia();
+        membresia.setUsuario(usuario);
+        membresia.setFechaInicio(hoy());
+        membresia.setFechaVencimiento(hoy().plusYears(1));
+        membresia.setEstado(EstadoMembresia.ACTIVA);
+        return membresiaRepo.save(membresia);
+    }
+
     private void degradar(Usuario u) {
         u.setRol(Rol.NO_SOCIO);
         usuarioRepo.save(u);

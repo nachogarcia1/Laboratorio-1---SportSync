@@ -104,6 +104,7 @@ encendido, Hibernate **no** vuelve a crear las tablas (solo lo hace al arrancar)
 | 09 | `2026-06-15_09_sede_lat_lng.sql` | Agrega `sede.latitud`/`longitud` como columnas simples y carga coordenadas de las sedes con id 6 a 10 | Borra las columnas |
 | 10 | `2026-11-28_10_reserva_sin_solapamiento.sql` | Crea la restricción de exclusión `reserva_sin_solapamiento`: la base impide dos reservas ACTIVA/PENDIENTE_PAGO que se superpongan en la misma cancha. **Obligatoria también en bases nuevas.** Aborta si ya hay reservas solapadas | Elimina la restricción (no pierde datos; el sistema vuelve a permitir reservas duplicadas) |
 | 11 | `2026-11-29_11_reserva_evento.sql` | Agrega `reserva.grupo_evento` (UUID que une las reservas de un mismo evento de socios) y un índice parcial. No toca datos | Borra el índice y la columna (se pierde qué reservas formaban un evento) |
+| 12 | `2026-11-30_12_pago_membresia.sql` | Crea la tabla `pago_membresia` (pagos de la cuota de socio con Mercado Pago) y un índice por usuario. No toca datos | Borra la tabla (se pierde el registro de esos pagos) |
 
 ### Por qué falta la 02
 
@@ -135,7 +136,7 @@ siguiendo hacia atrás. Revisá antes los avisos de la tabla (hay rollbacks que 
 
 ## Cómo agregar una migración nueva
 
-La próxima es la **12**.
+La próxima es la **13**.
 
 1. **Nombre:** `AAAA-MM-DD_NN_descripcion.sql` y `AAAA-MM-DD_NN_descripcion_rollback.sql`, con `NN` correlativo.
 2. **Encabezado** con el contexto del cambio y sus riesgos.

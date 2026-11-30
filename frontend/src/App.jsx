@@ -16,6 +16,7 @@ import MisCalificaciones from "./pages/calificaciones/MisCalificaciones";
 import BuscarCanchas from "./pages/buscar/BuscarCanchas";
 import VerificarEmail from "./pages/verificar/VerificarEmail";
 import PagoResultado from "./pages/pago/PagoResultado";
+import PagoMembresia from "./pages/pago/PagoMembresia";
 import PagoSimular from "./pages/pago/PagoSimular";
 import PagoTarjeta from "./pages/pago/PagoTarjeta";
 import Chat from "./pages/chat/Chat";
@@ -52,6 +53,12 @@ function App() {
         <Route path="/pago/resultado" element={
           <ProtectedRoute>
             <PagoResultado />
+          </ProtectedRoute>
+        } />
+
+        <Route path="/pago/membresia" element={
+          <ProtectedRoute>
+            <PagoMembresia />
           </ProtectedRoute>
         } />
 

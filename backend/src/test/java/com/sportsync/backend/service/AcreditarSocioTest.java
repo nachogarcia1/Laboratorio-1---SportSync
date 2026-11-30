@@ -36,8 +36,9 @@ class AcreditarSocioTest {
         suspensionRepo = mock(SuspensionRepository.class);
         PasswordEncoder encoder = mock(PasswordEncoder.class);
         pasarela = mock(PasarelaPago.class);
-        service = new UsuarioService(repo, encoder, suspensionRepo, membresiaRepo, pasarela,
-                org.mockito.Mockito.mock(MembresiaService.class));
+        // MembresiaService real (repos simulados): es quien activa la membresía y cambia el rol.
+        MembresiaService membresiaService = new MembresiaService(membresiaRepo, repo, java.time.Clock.systemUTC());
+        service = new UsuarioService(repo, encoder, suspensionRepo, membresiaRepo, pasarela, membresiaService);
 
         usuario = new Usuario();
         usuario.setEmail("test@mail.com");

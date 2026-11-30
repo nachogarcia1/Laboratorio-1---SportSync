@@ -13,7 +13,12 @@ import com.sportsync.backend.model.admin.EstadoPago;
 import com.sportsync.backend.model.admin.MetodoPago;
 import com.sportsync.backend.model.reserva.Pago;
 import com.sportsync.backend.model.reserva.Reserva;
+import com.sportsync.backend.model.entidades.Rol;
+import com.sportsync.backend.model.entidades.Usuario;
+import com.sportsync.backend.model.reserva.PagoMembresia;
+import com.sportsync.backend.repository.PagoMembresiaRepository;
 import com.sportsync.backend.repository.PagoRepository;
+import com.sportsync.backend.repository.UsuarioRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
@@ -54,6 +59,18 @@ public class PagoService {
     /** Modo simulación (dev): no llama a MP, usa un checkout local con resultado manual. */
     @Value("${sportsync.pagos.simulacion:false}")
     private boolean simulacionForzada;
+
+    /** Cuota de socio (la misma que cobra la tarjeta simulada). */
+    @Value("${sportsync.socio.cuota:5000}")
+    private double cuotaSocio;
+
+    // Pagos de membresía (T-36). Por campo para no cambiar el constructor del resto del servicio.
+    @org.springframework.beans.factory.annotation.Autowired
+    private PagoMembresiaRepository pagoMembresiaRepo;
+    @org.springframework.beans.factory.annotation.Autowired
+    private MembresiaService membresiaService;
+    @org.springframework.beans.factory.annotation.Autowired
+    private UsuarioRepository usuarioRepo;
 
     private final PasarelaPago pasarelaPago;
     private final Environment environment;
@@ -121,7 +138,7 @@ public class PagoService {
         }
 
         Preference preference = crearPreferenciaMp("Reserva de cancha — SportSync",
-                reserva.getPrecioTotal(), String.valueOf(pago.getId()), reserva.getId());
+                reserva.getPrecioTotal(), String.valueOf(pago.getId()), urlRetornoReserva(reserva.getId()));
         pago.setPreferenciaId(preference.getId());
         pagoRepo.save(pago);
         return new IniciarResult(reserva.getId(), pago.getId(), urlDeCheckout(preference), preference.getId());
@@ -130,13 +147,17 @@ public class PagoService {
     /** Prefijo del external_reference de un pago de evento: "G-" + grupo (en las reservas comunes es el id del Pago). */
     static final String PREFIJO_EVENTO = "G-";
 
+    private String urlRetornoReserva(Long reservaId) {
+        return frontendUrl + "/pago/resultado?reserva=" + reservaId;
+    }
+
     private String urlDeCheckout(Preference preference) {
         return mpSandbox && preference.getSandboxInitPoint() != null
                 ? preference.getSandboxInitPoint() : preference.getInitPoint();
     }
 
-    /** Crea la preferencia de Checkout Pro. {@code reservaIdRetorno}: reserva a la que vuelve el usuario tras pagar. */
-    private Preference crearPreferenciaMp(String titulo, double monto, String externalReference, Long reservaIdRetorno) {
+    /** Crea la preferencia de Checkout Pro. {@code retorno}: URL a la que vuelve el usuario tras pagar. */
+    private Preference crearPreferenciaMp(String titulo, double monto, String externalReference, String retorno) {
         try {
             MercadoPagoConfig.setAccessToken(accessToken);
 
@@ -147,7 +168,6 @@ public class PagoService {
                     .currencyId("ARS")
                     .build();
 
-            String retorno = frontendUrl + "/pago/resultado?reserva=" + reservaIdRetorno;
             PreferenceBackUrlsRequest backUrls = PreferenceBackUrlsRequest.builder()
                     .success(retorno).failure(retorno).pending(retorno)
                     .build();
@@ -222,7 +242,7 @@ public class PagoService {
             }
             Preference preference = crearPreferenciaMp(
                     "Evento de socios — SportSync (" + reservas.size() + " canchas)",
-                    total, PREFIJO_EVENTO + grupo, principal.getId());
+                    total, PREFIJO_EVENTO + grupo, urlRetornoReserva(principal.getId()));
             preferenciaId = preference.getId();
             url = urlDeCheckout(preference);
         }
@@ -250,6 +270,95 @@ public class PagoService {
         String referencia = esDeEvento(pago)
                 ? PREFIJO_EVENTO + pago.getReserva().getGrupoEvento()
                 : String.valueOf(pago.getId());
+        buscarPagoAprobadoPorReferencia(referencia);
+    }
+
+    // ── T-36: pago de la membresía de socio con Mercado Pago ──────────────────
+
+    /** Prefijo del external_reference de un pago de membresía: "M-" + id del PagoMembresia. */
+    static final String PREFIJO_MEMBRESIA = "M-";
+
+    public record IniciarMembresiaResult(Long pagoId, double monto, String initPoint, String preferenciaId) {}
+
+    /** Crea el pago PENDIENTE de la cuota de socio y la preferencia de checkout. La membresía no se activa todavía. */
+    @Transactional
+    public IniciarMembresiaResult iniciarPagoMembresia(Long usuarioId) {
+        if (!mpConfigurado()) {
+            throw new IllegalStateException(
+                    "Mercado Pago no está configurado (falta MP_ACCESS_TOKEN). Pagá con tarjeta.");
+        }
+        membresiaService.vencerDelUsuario(usuarioId);   // si la anterior venció, se puede renovar
+        Usuario usuario = usuarioRepo.findById(usuarioId)
+                .orElseThrow(() -> new IllegalStateException("Usuario no encontrado."));
+        if (usuario.getRol() == Rol.ADMIN)
+            throw new IllegalStateException("Los administradores no pueden acreditarse como socios.");
+        if (usuario.getRol() == Rol.SOCIO)
+            throw new IllegalStateException("El usuario ya es socio.");
+
+        PagoMembresia pago = new PagoMembresia();
+        pago.setUsuario(usuario);
+        pago.setMonto(cuotaSocio);
+        pago.setMetodo(MetodoPago.MERCADO_PAGO);
+        pago.setEstado(EstadoPago.PENDIENTE);
+        pago = pagoMembresiaRepo.save(pago);
+
+        Preference preference = crearPreferenciaMp("Membresía de socio — SportSync", cuotaSocio,
+                PREFIJO_MEMBRESIA + pago.getId(), frontendUrl + "/pago/membresia?pago=" + pago.getId());
+        pago.setPreferenciaId(preference.getId());
+        pagoMembresiaRepo.save(pago);
+        return new IniciarMembresiaResult(pago.getId(), montoParaMp(cuotaSocio).doubleValue(),
+                urlDeCheckout(preference), preference.getId());
+    }
+
+    /** Misma máquina de estados que las reservas; aprobado activa la membresía, y el monto debe coincidir. */
+    void procesarNotificacionMembresia(Payment payment, String pagoId) {
+        PagoMembresia pago = pagoMembresiaRepo.findById(Long.parseLong(pagoId)).orElse(null);
+        if (pago == null) return;
+        EstadoPago nuevo = mapearEstado(payment.getStatus());
+        if (!transicionPermitida(pago.getEstado(), nuevo)) return;   // repetida o atrasada
+
+        if (nuevo == EstadoPago.APROBADO && payment.getTransactionAmount() != null
+                && payment.getTransactionAmount().subtract(montoParaMp(pago.getMonto())).abs()
+                        .compareTo(new BigDecimal("0.01")) > 0) {
+            System.err.println("Pago de membresía " + pago.getId() + ": MP aprobó " + payment.getTransactionAmount()
+                    + " pero se esperaban " + pago.getMonto() + ". No se activa la membresía.");
+            return;
+        }
+
+        pago.setProveedorId(String.valueOf(payment.getId()));
+        pago.setEstado(nuevo);
+        if (nuevo == EstadoPago.APROBADO) {
+            membresiaService.vencerDelUsuario(pago.getUsuario().getId());
+            if (pago.getUsuario().getRol() == Rol.SOCIO) {
+                // Ya era socio vigente (por ejemplo pagó dos veces): no se extiende, se marca para devolver el dinero.
+                pago.setEstado(EstadoPago.REEMBOLSADO);
+                System.err.println("Pago de membresía " + pago.getId() + " aprobado pero el usuario ya es socio: "
+                        + "REEMBOLSAR manualmente en el proveedor.");
+            } else {
+                membresiaService.activar(pago.getUsuario());
+            }
+        }
+        pagoMembresiaRepo.save(pago);
+    }
+
+    /**
+     * Confirma un pago de membresía sin depender del webhook: con {@code paymentId} consulta ese pago a MP; sin él,
+     * busca en MP los pagos con la referencia "M-id". Un error de MP no se propaga: el pago queda como estaba.
+     */
+    @Transactional
+    public PagoMembresia confirmarPagoMembresia(Long pagoId, String paymentId) {
+        PagoMembresia pago = pagoMembresiaRepo.findById(pagoId)
+                .orElseThrow(() -> new IllegalStateException("No hay un pago de membresía con ese id."));
+        if (paymentId != null && !paymentId.isBlank()) {
+            procesarNotificacion("payment", paymentId);
+        } else if (mpConfigurado() && pago.getEstado() == EstadoPago.PENDIENTE) {
+            buscarPagoAprobadoPorReferencia(PREFIJO_MEMBRESIA + pagoId);
+        }
+        return pagoMembresiaRepo.findById(pagoId).orElseThrow();
+    }
+
+    /** Busca en MP los pagos con esa referencia y procesa el primero aprobado, como si llegara la notificación. */
+    private void buscarPagoAprobadoPorReferencia(String referencia) {
         try {
             MercadoPagoConfig.setAccessToken(accessToken);
             java.util.Map<String, Object> filtros = new java.util.HashMap<>();
@@ -265,7 +374,7 @@ public class PagoService {
                     .findFirst()
                     .ifPresent(p -> procesarNotificacion("payment", String.valueOf(p.getId())));
         } catch (Exception e) {
-            System.err.println("No se pudo conciliar la reserva " + reservaId + " con Mercado Pago: " + e.getMessage());
+            System.err.println("No se pudo conciliar " + referencia + " con Mercado Pago: " + e.getMessage());
         }
     }
 
@@ -333,6 +442,10 @@ public class PagoService {
             Payment payment = new PaymentClient().get(Long.parseLong(dataId));
             String externalRef = payment.getExternalReference(); // = id del Pago, o "G-<grupo>" en un evento
             if (externalRef == null) return;
+            if (externalRef.startsWith(PREFIJO_MEMBRESIA)) {
+                procesarNotificacionMembresia(payment, externalRef.substring(PREFIJO_MEMBRESIA.length()));
+                return;
+            }
             if (externalRef.startsWith(PREFIJO_EVENTO)) {
                 procesarNotificacionEvento(payment, externalRef.substring(PREFIJO_EVENTO.length()));
                 return;

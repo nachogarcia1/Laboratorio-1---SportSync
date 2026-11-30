@@ -194,6 +194,20 @@ function Perfil() {
     }
   };
 
+  // Pago de la cuota con Mercado Pago: el backend crea el pago pendiente y devuelve el checkout.
+  // La membresía se activa recién al volver (o por el webhook), con el pago aprobado.
+  const handleAcreditarMercadoPago = async () => {
+    setErrorSocio("");
+    setProcesandoSocio(true);
+    try {
+      const data = await apiFetch(`/pagos/membresia/iniciar?usuarioId=${usuario.id}`, { method: "POST" });
+      window.location.href = data.initPoint;
+    } catch (err) {
+      setErrorSocio(err.message);
+      setProcesandoSocio(false);
+    }
+  };
+
   const handleCancelarSocio = async () => {
     try {
       const data = await apiFetch(`/usuarios/${usuario.id}/cancelar-socio`, { method: "PUT" });
@@ -467,8 +481,18 @@ function Perfil() {
             </div>
             <div className="modal-form">
               <p style={{ marginBottom: "0.5rem" }}>
-                Membresía por <strong>12 meses</strong>. Ingresá los datos de tu tarjeta para abonar la cuota.
+                Membresía por <strong>12 meses</strong> ($5.000). Pagá con Mercado Pago o con tu tarjeta.
               </p>
+              <button
+                type="button"
+                className="modal-btn-save"
+                style={{ width: "100%", marginBottom: "0.75rem" }}
+                onClick={handleAcreditarMercadoPago}
+                disabled={procesandoSocio}
+              >
+                Pagar con Mercado Pago
+              </button>
+              <p style={{ textAlign: "center", margin: "0 0 0.5rem", color: "#6b7280" }}>o con tarjeta</p>
               <button className="modal-form__link-beneficios" onClick={() => { setModalSocio(false); setModalBeneficios(true); }}>
                 ℹ Ver todos los beneficios
               </button>
