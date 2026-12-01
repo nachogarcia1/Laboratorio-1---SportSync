@@ -107,8 +107,10 @@ class PreferenciasEmailTest {
 
         // los dos ya reservaron en la sede (por eso les corresponden las promociones) y tienen turno mañana
         for (Usuario u : new Usuario[]{quiere, noQuiere}) {
-            Reserva historica = reserva(u, cancha, LocalDate.now().minusDays(5), 10);
-            Reserva manana = reserva(u, cancha, LocalDate.now().plusDays(1), u == quiere ? 18 : 19);
+            // "Mañana" es el de Argentina, igual que en el job de recordatorios (no el de la zona de la JVM).
+            LocalDate hoy = LocalDate.now(java.time.ZoneId.of("America/Argentina/Buenos_Aires"));
+            Reserva historica = reserva(u, cancha, hoy.minusDays(5), 10);
+            Reserva manana = reserva(u, cancha, hoy.plusDays(1), u == quiere ? 18 : 19);
             reservaRepo.save(historica);
             reservaRepo.save(manana);
         }

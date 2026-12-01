@@ -13,7 +13,7 @@ public class PrecioInteligenteScheduler {
     }
 
     // Todos los días a las 3:00 AM
-    @Scheduled(cron = "0 0 3 * * *")
+    @Scheduled(cron = "0 0 3 * * *", zone = "America/Argentina/Buenos_Aires")
     public void recalcularDescuentosDiario() {
         precioService.recalcularTodas();
     }
