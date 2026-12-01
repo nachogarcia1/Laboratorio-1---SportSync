@@ -180,7 +180,8 @@ JOIN item_equipamiento i ON i.sede_id = c.sede_id AND i.nombre = v.item;
 UPDATE reserva r
 SET precio_total = r.precio_total + COALESCE((
       SELECT SUM(re.cantidad * re.precio_unitario) FROM reserva_equipamiento re WHERE re.reserva_id = r.id), 0)
-WHERE EXISTS (SELECT 1 FROM reserva_equipamiento re WHERE re.reserva_id = r.id);
+WHERE r.usuario_id IN (SELECT id FROM usuario WHERE email LIKE '%@sportsync.demo')
+  AND EXISTS (SELECT 1 FROM reserva_equipamiento re WHERE re.reserva_id = r.id);
 
 -- ── Pagos: uno por reserva ───────────────────────────────────────────────────
 INSERT INTO pago (reserva_id, monto, metodo, estado, preferencia_id, proveedor_id, created_at, updated_at)
@@ -193,8 +194,8 @@ SELECT r.id, r.precio_total, sr.metodo,
        (r.fecha - 1) + time '12:00', (r.fecha - 1) + time '12:00'
 FROM reserva r
 JOIN usuario u ON u.id = r.usuario_id
-LEFT JOIN seed_reserva sr ON sr.email = u.email AND r.fecha = CURRENT_DATE + sr.dias AND r.hora_inicio = sr.hora
-WHERE r.grupo_evento IS NULL;
+JOIN seed_reserva sr ON sr.email = u.email AND r.fecha = CURRENT_DATE + sr.dias AND r.hora_inicio = sr.hora
+WHERE r.grupo_evento IS NULL AND u.email LIKE '%@sportsync.demo';
 
 -- El evento: un pago por reserva, aprobado con tarjeta
 INSERT INTO pago (reserva_id, monto, metodo, estado, proveedor_id, created_at, updated_at)
