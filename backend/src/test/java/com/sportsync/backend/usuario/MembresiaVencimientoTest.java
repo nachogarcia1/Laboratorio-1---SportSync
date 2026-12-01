@@ -103,8 +103,8 @@ class MembresiaVencimientoTest {
         Usuario u = usuario(Rol.SOCIO);
         Membresia m = new Membresia();
         m.setUsuario(u);
-        m.setFechaInicio(LocalDate.now().minusYears(1).plusDays(dias));
-        m.setFechaVencimiento(LocalDate.now().plusDays(dias));
+        m.setFechaInicio(membresias.hoy().minusYears(1).plusDays(dias));
+        m.setFechaVencimiento(membresias.hoy().plusDays(dias));
         m.setEstado(EstadoMembresia.ACTIVA);
         membresiaRepo.save(m);
         return u;
@@ -147,13 +147,13 @@ class MembresiaVencimientoTest {
         JsonNode v = estado(vigente, vigente);
         assertEquals("VIGENTE", v.get("estado").asText());
         assertEquals(10, v.get("diasRestantes").asInt());
-        assertEquals(LocalDate.now().plusDays(10).toString(), v.get("fechaVencimiento").asText());
+        assertEquals(membresias.hoy().plusDays(10).toString(), v.get("fechaVencimiento").asText());
         assertEquals("SOCIO", v.get("rol").asText());
 
         Usuario vencida = socioQueVenceEn(-3);
         JsonNode x = estado(vencida, vencida);
         assertEquals("VENCIDA", x.get("estado").asText());
-        assertEquals(LocalDate.now().minusDays(3).toString(), x.get("fechaVencimiento").asText());
+        assertEquals(membresias.hoy().minusDays(3).toString(), x.get("fechaVencimiento").asText());
         assertEquals("NO_SOCIO", x.get("rol").asText(), "al consultarlo ya se aplica el vencimiento");
         assertEquals(Rol.NO_SOCIO, rolEnBase(vencida));
 
@@ -178,7 +178,7 @@ class MembresiaVencimientoTest {
         assertEquals(Rol.SOCIO, rolEnBase(vencido));
 
         String body = "{\"reserva\":{\"usuarioId\":" + vencido.getId() + ",\"canchaId\":" + cancha.getId()
-                + ",\"fecha\":\"" + LocalDate.now().plusDays(2) + "\",\"horaInicio\":\"10:00:00\",\"horaFin\":\"11:00:00\","
+                + ",\"fecha\":\"" + membresias.hoy().plusDays(2) + "\",\"horaInicio\":\"10:00:00\",\"horaFin\":\"11:00:00\","
                 + "\"iluminacion\":false},\"metodo\":\"TARJETA_CREDITO\"}";
         MvcResult r = mvc.perform(post("/pagos/iniciar").header("Authorization", token(vencido))
                 .contentType(MediaType.APPLICATION_JSON).content(body)).andReturn();
@@ -193,7 +193,7 @@ class MembresiaVencimientoTest {
     void un_socio_vigente_sigue_recibiendo_el_descuento() throws Exception {
         Usuario vigente = socioQueVenceEn(30);
         String body = "{\"reserva\":{\"usuarioId\":" + vigente.getId() + ",\"canchaId\":" + cancha.getId()
-                + ",\"fecha\":\"" + LocalDate.now().plusDays(3) + "\",\"horaInicio\":\"10:00:00\",\"horaFin\":\"11:00:00\","
+                + ",\"fecha\":\"" + membresias.hoy().plusDays(3) + "\",\"horaInicio\":\"10:00:00\",\"horaFin\":\"11:00:00\","
                 + "\"iluminacion\":false},\"metodo\":\"TARJETA_CREDITO\"}";
         assertEquals(200, mvc.perform(post("/pagos/iniciar").header("Authorization", token(vigente))
                 .contentType(MediaType.APPLICATION_JSON).content(body)).andReturn().getResponse().getStatus());
@@ -214,7 +214,7 @@ class MembresiaVencimientoTest {
         JsonNode nuevo = estado(vencido, vencido);
         assertEquals("VIGENTE", nuevo.get("estado").asText());
         assertEquals("SOCIO", nuevo.get("rol").asText());
-        assertEquals(LocalDate.now().plusYears(1).toString(), nuevo.get("fechaVencimiento").asText());
+        assertEquals(membresias.hoy().plusYears(1).toString(), nuevo.get("fechaVencimiento").asText());
     }
 
     // ── Panel del admin ───────────────────────────────────────────────────────
