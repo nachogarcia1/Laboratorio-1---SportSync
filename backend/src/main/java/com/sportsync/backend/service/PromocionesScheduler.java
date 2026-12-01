@@ -31,9 +31,11 @@ public class PromocionesScheduler {
         this.emailService  = emailService;
     }
 
-    /** Corre a las 10am todos los días y envía promociones personalizadas. */
-    /*@Scheduled(cron = "0 * * * * *")*/ // cada minuto (solo para probar)
-    @Scheduled(cron = "0 0 10 * * *")
+    /**
+     * Corre a las 10:00 (hora de Argentina) y envía promociones personalizadas.
+     * El horario se cambia con PROMOCIONES_CRON (por ejemplo "0 * * * * *" = cada minuto, para probar).
+     */
+    @Scheduled(cron = "${sportsync.promociones.cron:0 0 10 * * *}", zone = "America/Argentina/Buenos_Aires")
     @Transactional(readOnly = true)
     public void enviarPromociones() {
         // 1. Descuentos activos con cancha y sede ya cargados (JOIN FETCH)

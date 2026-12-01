@@ -21,12 +21,14 @@ public class RecordatorioScheduler {
         this.emailService = emailService;
     }
 
-    /** Corre a las 9am todos los días y envía recordatorios de reservas del día siguiente. */
-    /*@Scheduled(cron = "0 * * * * *")*/ // cada minuto (solo para probar)
-    @Scheduled(cron = "0 0 9 * * *")
+    /**
+     * Corre a las 9:00 (hora de Argentina) y envía recordatorios de las reservas del día siguiente.
+     * El horario se cambia con RECORDATORIOS_CRON (por ejemplo "0 * * * * *" = cada minuto, para probar).
+     */
+    @Scheduled(cron = "${sportsync.recordatorios.cron:0 0 9 * * *}", zone = "America/Argentina/Buenos_Aires")
     @Transactional(readOnly = true)
     public void enviarRecordatorios() {
-        LocalDate manana = LocalDate.now().plusDays(1);
+        LocalDate manana = LocalDate.now(java.time.ZoneId.of("America/Argentina/Buenos_Aires")).plusDays(1);
         List<Reserva> reservas = reservaRepo.findByFechaAndEstado(manana, EstadoReserva.ACTIVA);
 
         for (Reserva reserva : reservas) {
